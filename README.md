@@ -63,13 +63,14 @@ Tauri 自动更新、Docker 与可选服务端模式留待后续。
 │   ├── sheet/                # uniform 采样、抽帧、JPEG 拼图与分页
 │   ├── sources/              # 路径校验、指纹、LRU Source 注册表
 │   ├── uploads/              # 浏览器上传流式落盘与清理
-│   ├── version/              # semver、版本文件同步与 Git 发布
+│   ├── version/              # semver、版本文件与 CHANGELOG 同步、Git 发布
 │   └── webui/                # go:embed 前端产物与 SPA fallback
 ├── desktop/                  # Tauri v2 桌面壳（sidecar、原生对话框、单实例）
 ├── web/                      # React 应用、Orval 配置、Playwright
 ├── scripts/smoke.sh          # 启动二进制并校验 HTTP/UI
 ├── Taskfile.yml
 ├── VERSION                   # 权威版本号
+├── CHANGELOG.md              # 版本变更记录（bump-version 自动维护）
 └── docs/ARCHITECTURE.md
 ```
 
@@ -175,9 +176,9 @@ task desktop:ci        # 测试 + 构建 + 自检
 | --- | --- |
 | `task dev` | 并行启动 Go 后端与 Vite |
 | `task gen` | 从 OpenAPI 生成 Go strict server 与 TS 客户端 |
-| `task bump-version -- auto` | 按 Conventional Commits 推导版本，并完成升级、生成客户端、commit、tag |
+| `task bump-version -- auto` | 按 Conventional Commits 推导版本，并完成升级、写入 CHANGELOG、生成客户端、commit、tag |
 | `task bump-version -- patch` | 显式升级 `patch`/`minor`/`major` 或指定 `X.Y.Z` |
-| `task version:check` | 校验 `VERSION`、Taskfile、package.json、OpenAPI 的版本一致（lint 已包含） |
+| `task version:check` | 校验 `VERSION`、Taskfile、package.json、OpenAPI 与 CHANGELOG 的版本一致（lint 已包含） |
 | `task fmt` | gofmt + Prettier |
 | `task lint` | gofmt 检查、go vet、golangci-lint、ESLint、Prettier、tsc |
 | `task test` | Go 单测 + Vitest |
@@ -217,8 +218,11 @@ task bump-version -- auto     # 根据 Conventional Commits 自动选择
 该命令会：
 
 1. 同步 `VERSION`、`Taskfile.yml`、`web/package.json`、`api/openapi.yaml`。
-2. 运行 `task gen`，更新生成的 Go 与 TypeScript 客户端。
-3. 创建 `chore: bump version to X.Y.Z` 提交和注解 tag `vX.Y.Z`。
+2. 把最近一个 `v*` tag 之后的 Conventional Commits 写入 `CHANGELOG.md` 的新版本小节。
+3. 运行 `task gen`，更新生成的 Go 与 TypeScript 客户端。
+4. 创建 `chore: bump version to X.Y.Z` 提交和注解 tag `vX.Y.Z`。
+
+`CHANGELOG.md` 采用 [Keep a Changelog](https://keepachangelog.com/) 格式，新小节按提交类型分组：`feat` → Added，`fix` → Fixed，`perf`/`refactor`/`revert` → Changed，`security` → Security，breaking change 会标记为 `**BREAKING**`；`chore`、`docs`、`test`、`style`、`build`、`ci` 与无法识别的提交不写入。`task version:check` 会校验最新发布小节与 `VERSION` 一致；文件不存在时跳过，便于补发旧 tag。
 
 执行前要求工作树干净，并且已配置 `git user.name` / `user.email`。命令不会 push 远程，需要时再执行 `git push --follow-tags`。
 

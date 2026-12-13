@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"contact-sheet-viewer/internal/version"
 )
@@ -15,6 +16,7 @@ const usage = `Usage: bumpversion [--dry-run] [--check] [--no-git] <patch|minor|
 auto derives the bump from Conventional Commits:
   feat -> minor, fix/perf -> patch, ! or BREAKING CHANGE -> major.
 It scans commits since the latest v* tag, or since the last VERSION change.
+Commits since the latest release are summarized in a new CHANGELOG.md section.
 
 Options:
   --dry-run  Show changes without writing, generating, committing, or tagging
@@ -93,6 +95,12 @@ func run(args []string) error {
 		return err
 	}
 
+	changelog, err := version.PlanChangelog(root, next, time.Now().Format("2006-01-02"))
+	if err != nil {
+		return err
+	}
+	changes = append(changes, changelog.Change)
+
 	if opts.dryRun {
 		fmt.Printf("would bump %s -> %s\n", current, next)
 		printChanges(changes)
@@ -106,6 +114,9 @@ func run(args []string) error {
 
 	if _, err := version.Apply(root, next); err != nil {
 		return err
+	}
+	if err := version.ApplyChangelog(root, changelog); err != nil {
+		return fmt.Errorf("write changelog: %w (version files were updated; add the CHANGELOG entry manually)", err)
 	}
 	fmt.Printf("bumped %s -> %s\n", current, next)
 	printChanges(changes)

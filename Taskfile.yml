@@ -38,13 +38,13 @@ tasks:
     sh: bash
 
   bump-version:
-    desc: Bump version, regenerate API clients, commit, and tag (task bump-version -- patch|minor|major|auto|X.Y.Z)
+    desc: Bump version, update CHANGELOG, regenerate API clients, commit, and tag (task bump-version -- patch|minor|major|auto|X.Y.Z)
     cmds:
       - go run ./cmd/bumpversion {{.CLI_ARGS}}
     sh: bash
 
   version:check:
-    desc: Verify VERSION, Taskfile, package.json, and OpenAPI versions agree
+    desc: Verify VERSION, Taskfile, package.json, OpenAPI, and CHANGELOG versions agree
     cmds:
       - go run ./cmd/bumpversion --check
     sh: bash

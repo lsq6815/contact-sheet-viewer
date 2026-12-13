@@ -72,10 +72,40 @@ func Check(root string) error {
 		}
 	}
 
+	changelogMismatch, err := checkChangelog(root, current)
+	if err != nil {
+		return err
+	}
+	if changelogMismatch != "" {
+		mismatches = append(mismatches, changelogMismatch)
+	}
+
 	if len(mismatches) > 0 {
 		return fmt.Errorf("version mismatch: %s is %s; %s", VersionFile, current, strings.Join(mismatches, ", "))
 	}
 	return nil
+}
+
+// checkChangelog verifies that the newest CHANGELOG.md release matches VERSION.
+// A missing file is allowed so releases from before the changelog existed can
+// still run the full verification when they are backfilled.
+func checkChangelog(root string, current Version) (string, error) {
+	data, err := os.ReadFile(filepath.Join(root, ChangelogFile))
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", ChangelogFile, err)
+	}
+
+	top, err := changelogVersion(string(data))
+	if err != nil {
+		return "", err
+	}
+	if top != current.String() {
+		return fmt.Sprintf("%s top release is %s", ChangelogFile, top), nil
+	}
+	return "", nil
 }
 
 // Plan validates all version declarations and returns the changes Apply would make.

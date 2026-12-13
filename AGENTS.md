@@ -31,7 +31,7 @@ scoop install go task golangci-lint pnpm
 ```text
 api/                  OpenAPI 契约与 oapi-codegen 配置
 cmd/csviewer/         进程入口（serve / probe / sheet / cache / version / help）
-cmd/bumpversion/      版本升级工具（更新版本、生成客户端、commit、tag）
+cmd/bumpversion/      版本升级工具（更新版本与 CHANGELOG、生成客户端、commit、tag）
 desktop/              Tauri v2 桌面壳（sidecar、原生对话框、单实例、NSIS）
 internal/api/         路由、中间件、strict handler
 internal/api/gen/     生成的 Go API 代码（禁止手改）
@@ -49,6 +49,7 @@ internal/uploads/     浏览器上传流式落盘、文件名清洗与清理
 internal/webui/       go:embed 前端产物与 SPA fallback
 web/                  React 应用、Orval 配置、Playwright
 VERSION               权威版本号
+CHANGELOG.md          版本变更记录（bump-version 自动维护）
 scripts/smoke.sh      二进制 HTTP/UI 冒烟
 ```
 
@@ -58,8 +59,8 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 | --- | --- |
 | `task dev` | 并行启动 Go 后端（8787）与 Vite（5173） |
 | `task gen` | 从 OpenAPI 生成 Go strict server 与 TS 客户端 |
-| `task bump-version -- patch` | 升级版本、生成客户端、提交并打 `vX.Y.Z` tag |
-| `task version:check` | 校验四处版本号一致（lint 已包含） |
+| `task bump-version -- patch` | 升级版本、写入 CHANGELOG、生成客户端、提交并打 `vX.Y.Z` tag |
+| `task version:check` | 校验版本号与 CHANGELOG 最新小节一致（lint 已包含） |
 | `task fmt` | gofmt + Prettier |
 | `task lint` | gofmt 检查、go vet、golangci-lint、ESLint、Prettier、tsc |
 | `task test` | Go 单测 + Vitest |
@@ -111,10 +112,11 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 ### 版本
 
 - 根目录 `VERSION` 是权威版本源；`Taskfile.yml`、`web/package.json`、`api/openapi.yaml` 的版本必须与它一致。
-- 发布使用 `task bump-version -- patch|minor|major|auto|X.Y.Z`：更新版本、运行 `task gen`、创建提交与注解 tag，不 push 远程。
+- 发布使用 `task bump-version -- patch|minor|major|auto|X.Y.Z`：更新版本、按 Conventional Commits 写入 `CHANGELOG.md` 新小节、运行 `task gen`、创建提交与注解 tag，不 push 远程。
 - 推送 `v*` tag 会触发 `.github/workflows/release.yml`：校验 tag 与 `VERSION`、运行 `task ci`、构建 CLI 多平台压缩包与（存在 `desktop/` 时）Windows NSIS 安装包，并创建 GitHub Release。已有 tag 用 `gh workflow run release.yml -f tag=vX.Y.Z` 补发。
 - `auto` 按 Conventional Commits 推导：`feat` → minor，`fix`/`perf` → patch，`!` 或 `BREAKING CHANGE` → major，其余类型不升级；扫描最近 `v*` tag，没有 tag 时从最后一次修改 `VERSION` 的提交开始。
-- 不要只手工修改其中一处版本；`task version:check` 会在 lint 中校验一致性。
+- `CHANGELOG.md` 采用 Keep a Changelog 格式；新小节从最近 `v*` tag 之后的提交生成，`chore`/`docs`/`test`/`style`/`build`/`ci` 不写入，breaking change 标记 `**BREAKING**`。
+- 不要只手工修改其中一处版本；`task version:check` 会在 lint 中校验版本声明与 CHANGELOG 最新小节的一致性（CHANGELOG 不存在时跳过，兼容旧 tag 补发）。
 
 ### 测试与质量
 
