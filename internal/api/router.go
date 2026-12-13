@@ -36,7 +36,7 @@ func NewRouter(
 	r.Use(RequestID)
 	r.Use(Logger(logger))
 	r.Use(Recoverer(logger))
-	r.Use(SecurityHeaders)
+	r.Use(SecurityHeaders(cfg))
 	r.Use(HostCheck(cfg))
 	r.Use(OriginCheck(cfg))
 	r.Use(SessionAuth(sessions, cfg.Token))

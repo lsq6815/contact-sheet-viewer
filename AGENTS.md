@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Contact Sheet Viewer 的可运行前后端应用，当前完成 M2「完善」并支持浏览器拖拽/文件选择上传。已实现 health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform/interval/scene/keyframe 四种采样、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格、密度/列数控制、悬停预览、逐帧与快捷键、单页/多页导出、HDR tonemap/alpha 提示。Tauri/CLI/Docker 与服务端模式属于 M3 后续里程碑。
+Contact Sheet Viewer 的可运行前后端应用，当前完成 M3「扩展」的 CLI 与 Windows Tauri 桌面壳。已实现 health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform/interval/scene/keyframe 四种采样、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格、密度/列数控制、悬停预览、逐帧与快捷键、单页/多页导出、HDR tonemap/alpha 提示、`probe`/`sheet`/`cache clear` CLI、Tauri sidecar/原生文件对话框/单实例/NSIS 打包。自动更新、Docker 与服务端模式留待后续。
 
 - 架构与边界：`docs/ARCHITECTURE.md`
 - 安装、配置与命令：`README.md`
@@ -20,6 +20,7 @@ scoop install go task golangci-lint pnpm
 ```
 
 - 基线工具链：Go 1.27+、Task 3.55+、golangci-lint 2.16+、pnpm 12+、Node 26+、FFmpeg/ffprobe（外置；探测与拼图需要）。
+- 桌面壳额外需要 Rust（MSVC 工具链）、Microsoft C++ Build Tools 与 WebView2 Runtime；Windows 上可用 `scoop install rustup` 与 `winget install Microsoft.VisualStudio.2022.BuildTools` 安装。
 - 网络受限时 Go 模块可使用 `GOPROXY=https://goproxy.cn,direct`；Playwright 浏览器可使用 `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright`。这类环境配置不要写入仓库。
 - `web/pnpm-workspace.yaml` 的 `allowBuilds.esbuild` 是 pnpm 12 安装前端依赖所必需的，不要删除。
 - `web/package.json` 的 TypeScript 固定在 5.9.x，以匹配当前 `typescript-eslint` 的 peer 范围；升级前先验证 lint。
@@ -28,11 +29,13 @@ scoop install go task golangci-lint pnpm
 
 ```text
 api/                  OpenAPI 契约与 oapi-codegen 配置
-cmd/csviewer/         进程入口（serve / version / help）
+cmd/csviewer/         进程入口（serve / probe / sheet / cache / version / help）
 cmd/bumpversion/      版本升级工具（更新版本、生成客户端、commit、tag）
+desktop/              Tauri v2 桌面壳（sidecar、原生对话框、单实例、NSIS）
 internal/api/         路由、中间件、strict handler
 internal/api/gen/     生成的 Go API 代码（禁止手改）
 internal/cache/       内容寻址拼图与 remux 媒体缓存
+internal/cli/         probe / sheet / cache clear 子命令
 internal/config/      flag > env > TOML > 默认值
 internal/jobs/        任务队列、worker、进度、取消与 SSE 事件
 internal/media/       ffprobe 调用、探测模型与播放建议
@@ -62,6 +65,10 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 | `task build` | 构建前端、同步 embed 目录、编译 `dist/csviewer(.exe)` |
 | `task smoke` | 启动二进制并校验 health / session / capabilities / 内嵌 UI |
 | `task e2e` | Playwright 覆盖拼图/播放/seek 与 M2 采样、密度、悬停、逐帧、导出、HDR/alpha |
+| `task desktop:dev` | 启动 Tauri 桌面窗口（自动构建 sidecar） |
+| `task desktop:build` | 构建桌面 exe 与 NSIS 安装包 |
+| `task desktop:selftest` | 运行打包 exe 的 sidecar 自检 |
+| `task desktop:ci` | 桌面构建 + 自检 |
 | `task ci` | gen + lint + test + build + smoke + e2e |
 
 ## 开发规则
@@ -88,6 +95,16 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 - 样式使用 Tailwind CSS；保持深色、紧凑的审片工具风格。
 - 拼图参数、悬停/导出与逐帧/快捷键逻辑放在 `web/src/lib/contact-sheet` 与 `web/src/features/*` 的纯函数或 hook 中，并用 Vitest 覆盖。
 - 页面不得产生 console error；Playwright 冒烟会检查。
+- 桌面模式通过 `web/src/lib/desktop.ts` 检测 Tauri 运行时并调用原生对话框；浏览器模式保持原有上传/路径输入。
+
+### 桌面壳
+
+- `desktop/` 使用 Tauri v2；主窗口加载 sidecar 提供的 `http://127.0.0.1:<port>/`，保持同源 Cookie、CSRF、Range 与 HLS 链路，不要改成 iframe 或跨源 Bearer 方案。
+- sidecar 必须以 `serve --port 0 --open=false` 启动，读取 stdout 单行握手 JSON；日志留在 stderr，stdout 不得写入其他内容。
+- 退出时终止 sidecar 进程树；第二次启动通过 `tauri-plugin-single-instance` 聚焦已有窗口，不启动第二个 sidecar。
+- CSP 只允许在桌面模式（`CSVIEWER_DESKTOP=1`）追加 Tauri IPC 所需的 `connect-src ipc: http://ipc.localhost`，其他安全默认值不得放宽。
+- 原生文件对话框选中的路径通过 `POST /v1/sources` 注册；不要为桌面壳新增绕过允许根目录的读取路径。
+- 桌面构建用 `task desktop:build`，验证用 `task desktop:ci`；`desktop/src-tauri/binaries/`、`target/` 与 `gen/` 不提交。
 
 ### 版本
 
@@ -100,14 +117,14 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 
 - 行为变化必须补测试：后端优先 Go `httptest`，前端优先 Vitest + Testing Library，跨层流程加 Playwright。
 - 不得删除测试、跳过检查或降低阈值来让命令通过。
-- 提交前运行 `task ci`；CI 在 Linux 上执行同一组命令。
+- 提交前运行 `task ci`；桌面改动额外运行 `task desktop:ci`。CI 在 Linux 上执行 `task ci`，桌面构建在 Windows 上验证。
 - 格式化以 `task fmt` 为准；Go 使用 gofmt，前端使用 Prettier。
 
 ### 范围
 
-- 未经明确要求，不要实现 Tauri、CLI、Docker 或服务端模式；这些属于 M3。路径注册、上传、探测、直放、四种采样、密度/悬停/逐帧/导出、jobs/SSE/取消、remux/HLS、动图与 HDR/alpha 处理已经实现。
+- 未经明确要求，不要实现自动更新、Docker 或服务端模式；这些属于后续里程碑。路径注册、上传、探测、直放、四种采样、密度/悬停/逐帧/导出、jobs/SSE/取消、remux/HLS、动图与 HDR/alpha 处理、CLI 与桌面壳已经实现。
 - 拼图是异步任务：命中缓存返回 200 + Sheet；未命中提交 job 并返回 202，前端通过轮询或 SSE 获取进度与结果。同类同 Source 任务由 jobs 队列串行执行。
 - 本地文件访问必须经过 `internal/sources` 的允许根目录校验；不要新增绕过白名单的文件读取路径。只有服务端自写的上传副本（`internal/uploads`）可以通过 `RegisterStored` 跳过白名单。
 - 不要修改 `docs/ARCHITECTURE.md` 作为实现取巧手段；架构变化先讨论并单独更新文档。
-- 不要提交 `dist/`、`web/dist/`、`internal/webui/dist/` 的构建产物、`node_modules/`、`.tmp/`、Playwright 报告或本地 `config.toml`。
+- 不要提交 `dist/`、`web/dist/`、`internal/webui/dist/` 的构建产物、`desktop/src-tauri/target/`、`desktop/src-tauri/binaries/`、`desktop/src-tauri/gen/`、`node_modules/`、`.tmp/`、Playwright 报告或本地 `config.toml`。
 - 不要修改全局 Git 配置，不要 push 远程，除非用户明确要求。

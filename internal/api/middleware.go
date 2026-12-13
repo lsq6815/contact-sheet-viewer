@@ -117,19 +117,26 @@ func Recoverer(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// SecurityHeaders applies baseline browser protections.
-func SecurityHeaders(next http.Handler) http.Handler {
-	const csp = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; " +
-		"style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; " +
+// SecurityHeaders applies baseline browser protections. Desktop mode adds the
+// Tauri IPC scheme to connect-src so the shell can use native dialogs.
+func SecurityHeaders(cfg config.Config) func(http.Handler) http.Handler {
+	connectSrc := "connect-src 'self'"
+	if cfg.Desktop {
+		connectSrc += " ipc: http://ipc.localhost"
+	}
+	csp := "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; " +
+		"style-src 'self' 'unsafe-inline'; script-src 'self'; " + connectSrc + "; " +
 		"worker-src 'self' blob:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", csp)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		next.ServeHTTP(w, r)
-	})
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", csp)
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // HostCheck rejects requests whose Host header could indicate DNS rebinding.

@@ -43,6 +43,7 @@ import {
 import type { SheetOptions, SheetStrategy } from '../lib/contact-sheet/options';
 import { formatJobError } from '../lib/format/errors';
 import { findTileIndex, formatTimecode } from '../lib/format/timecode';
+import { isDesktop, pickMediaFile } from '../lib/desktop';
 import { usePlayerStore } from '../stores/player';
 import { downloadSheet } from '../features/contact-sheet/export';
 import { HoverPreview } from '../features/contact-sheet/HoverPreview';
@@ -85,6 +86,7 @@ export function App() {
   const [hover, setHover] = useState<HoverTarget>();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
+  const desktop = isDesktop();
 
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const currentTime = usePlayerStore((state) => state.currentTime);
@@ -249,6 +251,28 @@ export function App() {
     beginOpen();
     createSource.reset();
     createSource.mutate({ data: { path: trimmed } });
+  }
+
+  async function handlePickFile() {
+    if (!desktop) {
+      fileInputRef.current?.click();
+      return;
+    }
+    if (!sessionData || busy) {
+      return;
+    }
+    try {
+      const selected = await pickMediaFile();
+      if (!selected) {
+        return;
+      }
+      beginOpen();
+      createSource.reset();
+      setPath(selected);
+      createSource.mutate({ data: { path: selected } });
+    } catch (error) {
+      setLocalError(error instanceof Error ? error.message : '无法打开文件选择器。');
+    }
   }
 
   function beginOpen() {
@@ -536,7 +560,7 @@ export function App() {
           </div>
         </div>
         <span className="rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-400">
-          M2
+          M3
         </span>
       </header>
 
@@ -573,7 +597,7 @@ export function App() {
         />
         <button
           type="button"
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => void handlePickFile()}
           disabled={!sessionData || busy}
           className="inline-flex items-center justify-center gap-2 rounded-md border border-zinc-700 px-4 py-2 text-sm font-medium text-zinc-200 transition hover:border-emerald-600 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
         >

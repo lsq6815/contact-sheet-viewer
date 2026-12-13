@@ -84,6 +84,21 @@ log_level = "warn"
 	}
 }
 
+func TestLoadDesktopEnv(t *testing.T) {
+	cfg, err := Load(nil, func(key string) string {
+		if key == "CSVIEWER_DESKTOP" {
+			return "true"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.Desktop {
+		t.Error("Desktop = false, want true")
+	}
+}
+
 func TestLoadRejectsInvalidLogLevel(t *testing.T) {
 	_, err := Load([]string{"--log-level", "verbose"}, func(string) string { return "" })
 	if err == nil {

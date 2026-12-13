@@ -2,6 +2,7 @@ version: '3'
 
 vars:
   BIN: dist/csviewer{{if eq OS "windows"}}.exe{{end}}
+  DESKTOP_BIN: desktop/src-tauri/target/release/csviewer-desktop{{if eq OS "windows"}}.exe{{end}}
   VERSION: 0.2.0
 
 tasks:
@@ -110,6 +111,51 @@ tasks:
     dir: web
     cmds:
       - pnpm exec playwright test
+    sh: bash
+
+  desktop:install:
+    desc: Install Tauri CLI dependencies
+    dir: desktop
+    cmds:
+      - pnpm install
+    sh: bash
+
+  desktop:sidecar:
+    desc: Build the Go binary and stage it as the Tauri sidecar
+    deps: [build]
+    cmds:
+      - mkdir -p desktop/src-tauri/binaries
+      - cp dist/csviewer{{if eq OS "windows"}}.exe{{end}} desktop/src-tauri/binaries/csviewer-$(rustc --print host-tuple){{if eq OS "windows"}}.exe{{end}}
+    sh: bash
+
+  desktop:dev:
+    desc: Run the Tauri desktop shell against the local sidecar
+    deps: [desktop:install, desktop:sidecar]
+    dir: desktop
+    cmds:
+      - pnpm tauri dev
+    sh: bash
+
+  desktop:build:
+    desc: Build the desktop executable and NSIS installer
+    deps: [desktop:install, desktop:sidecar]
+    dir: desktop
+    cmds:
+      - pnpm tauri build --bundles nsis
+    sh: bash
+
+  desktop:selftest:
+    desc: Run the packaged desktop executable in sidecar self-test mode
+    deps: [desktop:build]
+    cmds:
+      - ./{{.DESKTOP_BIN}} --selftest
+    sh: bash
+
+  desktop:ci:
+    desc: Build and verify the desktop shell
+    cmds:
+      - task desktop:build
+      - ./{{.DESKTOP_BIN}} --selftest
     sh: bash
 
   ci:

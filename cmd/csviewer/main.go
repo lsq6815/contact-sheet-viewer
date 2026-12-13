@@ -18,6 +18,7 @@ import (
 
 	"contact-sheet-viewer/internal/api"
 	"contact-sheet-viewer/internal/cache"
+	"contact-sheet-viewer/internal/cli"
 	"contact-sheet-viewer/internal/config"
 	"contact-sheet-viewer/internal/jobs"
 	"contact-sheet-viewer/internal/platform"
@@ -42,6 +43,12 @@ func run(args []string) error {
 		switch args[0] {
 		case "serve":
 			args = args[1:]
+		case "probe":
+			return cli.Probe(args[1:], os.Stdout, os.Stderr)
+		case "sheet":
+			return cli.Sheet(args[1:], os.Stdout, os.Stderr)
+		case "cache":
+			return cli.Cache(args[1:], os.Stdout, os.Stderr)
 		case "version":
 			fmt.Println(version)
 			return nil
@@ -175,6 +182,9 @@ func printUsage() {
 
 Usage:
   csviewer serve [flags]    Start the local API and embedded web UI
+  csviewer probe <file> [--json]                 Print media metadata
+  csviewer sheet <file> --out <path> [flags]     Render a contact sheet
+  csviewer cache clear [--cache-dir dir]         Remove generated cache
   csviewer version          Print the build version
   csviewer help             Show this help
 

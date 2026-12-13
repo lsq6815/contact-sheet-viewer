@@ -1,8 +1,8 @@
 # Contact Sheet Viewer
 
-按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 M2「完善」工程基线。
+按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 M3「扩展」工程基线。
 
-当前已实现 M0 + M1 + M2 链路：
+当前已实现 M0–M3 链路：
 
 - Go 本地服务：`/healthz`、`/v1/capabilities`、`/v1/session`
 - 本地媒体 Source 注册、ffprobe 探测、路径白名单、LRU 注册表
@@ -16,12 +16,14 @@
 - React 播放器与拼图网格：拖拽/选择文件/输入路径打开、播放、12 格首屏、当前格高亮、点击 seek、转码/HLS 播放、任务进度与取消
 - 审片交互：12/24/48/96 密度预设与列数调整、DPR 感知 tileWidth、悬停放大预览、逐帧与 §8.6 快捷键、单页 JPEG / 多页 zip 导出
 - HDR/alpha：probe 标记、HDR HLS tonemap 能力探测与无能力时的降级提示、alpha 转码丢失提示
+- CLI：`csviewer probe`、`csviewer sheet`、`csviewer cache clear`，复用 Go core 且不启动 HTTP
+- Tauri 桌面壳：打包 `csviewer` sidecar，主窗口加载本地服务 UI，原生文件对话框，单实例，Windows NSIS 安装包
 - OpenAPI 3.1 契约，生成 Go strict server 与 TypeScript React Query 客户端
 - 配置优先级、结构化日志、请求 ID、优雅关闭、Host/Origin 校验、Cookie 会话、CSRF、安全响应头
 - Go 单测、Vitest、Playwright 端到端、golangci-lint、ESLint、Prettier、TypeScript 检查
 - 单二进制构建，前端产物通过 `go:embed` 打入
 
-Tauri 桌面壳、CLI 与可选服务端模式属于 M3 后续里程碑。
+Tauri 自动更新、Docker 与可选服务端模式留待后续。
 
 ## 技术栈
 
@@ -43,11 +45,12 @@ Tauri 桌面壳、CLI 与可选服务端模式属于 M3 后续里程碑。
 .
 ├── api/openapi.yaml          # 契约唯一来源
 ├── api/oapi-codegen.yaml     # Go 代码生成配置
-├── cmd/csviewer/             # 进程入口
+├── cmd/csviewer/             # 进程入口（serve / probe / sheet / cache / version）
 ├── cmd/bumpversion/          # 版本升级工具
 ├── internal/
 │   ├── api/                  # 路由、中间件、strict handler、生成的 Go 代码
 │   ├── cache/                # 内容寻址拼图与 remux 媒体缓存
+│   ├── cli/                  # probe / sheet / cache clear 子命令
 │   ├── config/               # flag > env > TOML > 默认值
 │   ├── jobs/                 # 任务队列、worker、进度、取消与事件订阅
 │   ├── media/                # ffprobe 调用、探测模型与播放建议
@@ -59,6 +62,7 @@ Tauri 桌面壳、CLI 与可选服务端模式属于 M3 后续里程碑。
 │   ├── uploads/              # 浏览器上传流式落盘与清理
 │   ├── version/              # semver、版本文件同步与 Git 发布
 │   └── webui/                # go:embed 前端产物与 SPA fallback
+├── desktop/                  # Tauri v2 桌面壳（sidecar、原生对话框、单实例）
 ├── web/                      # React 应用、Orval 配置、Playwright
 ├── scripts/smoke.sh          # 启动二进制并校验 HTTP/UI
 ├── Taskfile.yml
@@ -73,11 +77,15 @@ Tauri 桌面壳、CLI 与可选服务端模式属于 M3 后续里程碑。
 - Git
 - FFmpeg 与 ffprobe（探测与拼图需要；缺失时服务仍可启动，相关端点返回 `ffmpeg_unavailable`）
 - 网络可访问 Go module proxy、npm registry、Playwright 下载源
+- 桌面壳额外需要 Rust（MSVC 工具链）、Microsoft C++ Build Tools 与 WebView2 Runtime
 
 ### 安装工具链（Windows）
 
 ```powershell
 scoop install go task golangci-lint pnpm
+scoop install rustup
+winget install --id Microsoft.VisualStudio.2022.BuildTools --exact `
+  --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
 
 Node.js 26 与 npm 已在本机可用；pnpm 由 Scoop 安装。macOS/Linux 可用对应包管理器安装同版本工具。
@@ -116,6 +124,45 @@ task build
 
 默认监听 `127.0.0.1:8787`，仅本机可访问。
 
+## CLI
+
+CLI 直接复用 Go core，不启动 HTTP 服务：
+
+```bash
+# 输出可读摘要；--json 输出机器可读结果
+./dist/csviewer probe clip.mp4
+./dist/csviewer probe clip.mp4 --json
+
+# 生成 contact sheet；多页时自动追加 -1.jpg、-2.jpg
+./dist/csviewer sheet clip.mp4 --out sheet.jpg --count 24 --cols 6 --tile-width 192
+./dist/csviewer sheet clip.mp4 --out sheet.jpg --strategy interval --interval 5
+
+# 清理生成的缓存（拼图、remux、HLS、上传副本与临时目录）
+./dist/csviewer cache clear
+```
+
+`sheet` 支持 `--count`、`--cols`、`--tile-width`、`--gap`、`--quality`、`--strategy`、`--interval`、`--scene-threshold`、`--cache-dir` 与 `--extract-workers`。FFmpeg/ffprobe 按 `--ffmpeg`/`--ffprobe`、环境变量与 `PATH` 顺序发现。
+
+## 桌面壳（Windows）
+
+桌面壳位于 `desktop/`，使用 Tauri v2。它把 `csviewer` 作为 sidecar 打包，启动时以 `serve --port 0 --open=false` 运行，读取 stdout 握手 JSON，并让主窗口加载 `http://127.0.0.1:<port>/`。因此桌面版与 Web 版共用同一套 Cookie、CSRF、Range 与 HLS 链路。
+
+```bash
+task desktop:install   # 安装 @tauri-apps/cli
+task desktop:dev       # 开发模式，自动构建并复制 sidecar
+task desktop:build     # 产出 exe 与 NSIS 安装包
+task desktop:selftest  # 运行打包后的 exe --selftest
+task desktop:ci        # 构建 + 自检
+```
+
+产物：
+
+- 可执行文件：`desktop/src-tauri/target/release/csviewer-desktop.exe`
+- 安装包：`desktop/src-tauri/target/release/bundle/nsis/`
+- sidecar 暂存：`desktop/src-tauri/binaries/csviewer-<target-triple>.exe`（构建生成，不提交）
+
+桌面模式通过原生文件对话框选择媒体，并把路径交给 `POST /v1/sources`；浏览器模式仍是文件上传/路径输入。第二次启动会聚焦已有窗口，不会启动第二个 sidecar。`--selftest` 会启动 sidecar、校验握手、`/healthz` 与内嵌 UI 后退出。桌面模式只额外放开 Tauri IPC 所需的 `connect-src`，其余安全默认值不变。
+
 ## Task 命令
 
 | 命令 | 说明 |
@@ -131,6 +178,12 @@ task build
 | `task build` | 构建前端、同步 embed 目录、编译 `dist/csviewer(.exe)` |
 | `task smoke` | 启动二进制，校验 health、session、capabilities、内嵌 UI 后退出 |
 | `task e2e` | Playwright 打开本地 MP4，断言 12 格拼图、播放与点击 seek |
+| `task desktop:install` | 安装 Tauri CLI |
+| `task desktop:sidecar` | 构建并暂存 sidecar |
+| `task desktop:dev` | 启动 Tauri 开发窗口 |
+| `task desktop:build` | 构建桌面 exe 与 NSIS 安装包 |
+| `task desktop:selftest` | 运行打包 exe 的 sidecar 自检 |
+| `task desktop:ci` | 桌面构建 + 自检 |
 | `task ci` | 依次执行 gen、lint、test、build、smoke、e2e |
 
 ## 版本管理
@@ -222,7 +275,7 @@ Task 会先解析自己的参数，传给 bump 工具的 flag 必须放在 `--` 
 {"port":8787,"token":"...","version":"x.y.z"}
 ```
 
-日志写入 stderr，stdout 只用于该握手信息，便于未来 Tauri sidecar 读取。
+日志写入 stderr，stdout 只用于该握手信息，供 Tauri sidecar 读取。
 
 ## 验证
 
@@ -242,6 +295,14 @@ task smoke
 task e2e
 ```
 
+桌面壳单独验证：
+
+```bash
+task desktop:ci
+```
+
+它会构建 NSIS 安装包，并运行 `csviewer-desktop.exe --selftest`，检查 sidecar 握手、`/healthz` 与内嵌 UI。
+
 ## 安全边界
 
 - 默认只监听 `127.0.0.1`
@@ -256,4 +317,4 @@ task e2e
 
 - Go module 路径暂用 `contact-sheet-viewer`，配置远程仓库后可统一替换。
 - `internal/webui/dist` 只提交 `.gitkeep`；`task build` 会把 `web/dist` 同步进去再编译。
-- 当前 CI 在 Linux 上跑完整验证；Windows/macOS 开发使用同一组 Task 命令。
+- 当前 CI 在 Linux 上跑完整验证；Windows/macOS 开发使用同一组 Task 命令。桌面构建只在 Windows 上验证。

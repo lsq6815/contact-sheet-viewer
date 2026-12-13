@@ -266,6 +266,18 @@ func isDevicePath(path string) bool {
 	return strings.HasPrefix(upper, `\\.\`) || strings.HasPrefix(upper, `\\?\GLOBALROOT`)
 }
 
+// Fingerprint returns the content key used for cache addressing.
+func Fingerprint(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("%w: directories cannot be fingerprinted", ErrInvalidPath)
+	}
+	return fingerprintFile(path, info)
+}
+
 func fingerprintFile(path string, info os.FileInfo) (string, error) {
 	const window = 1 << 20
 

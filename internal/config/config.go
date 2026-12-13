@@ -32,6 +32,7 @@ type Config struct {
 	ExtractWorkers int
 
 	MaxTranscodeLongSide int
+	Desktop              bool
 }
 
 type fileConfig struct {
@@ -285,6 +286,11 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 	if v := getenv("CSVIEWER_MAX_TRANSCODE_LONG_SIDE"); v != "" {
 		if side, err := strconv.Atoi(v); err == nil {
 			cfg.MaxTranscodeLongSide = side
+		}
+	}
+	if v := getenv("CSVIEWER_DESKTOP"); v != "" {
+		if desktop, err := strconv.ParseBool(v); err == nil {
+			cfg.Desktop = desktop
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,21 @@ func TestHealth(t *testing.T) {
 	}
 	if rec.Header().Get("Content-Security-Policy") == "" {
 		t.Error("Content-Security-Policy header is missing")
+	}
+}
+
+func TestSecurityHeadersDesktopAddsIPC(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.Desktop = true
+
+	rec := httptest.NewRecorder()
+	SecurityHeaders(cfg)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8787/", nil))
+
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "ipc: http://ipc.localhost") {
+		t.Fatalf("desktop CSP is missing the Tauri IPC scheme: %q", csp)
 	}
 }
 
