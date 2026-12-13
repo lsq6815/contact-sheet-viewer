@@ -156,6 +156,8 @@ task desktop:selftest  # 运行打包后的 exe --selftest
 task desktop:ci        # 测试 + 构建 + 自检
 ```
 
+桌面任务通过 `scripts/with-rust.sh` 自动查找 `cargo`：优先使用 PATH，其次 `CARGO_HOME/bin`、Scoop rustup 和 `~/.cargo/bin`。如果仍未找到，先执行 `scoop install rustup` 并重开终端。
+
 产物：
 
 - 可执行文件：`desktop/src-tauri/target/release/csviewer-desktop.exe`

@@ -21,6 +21,7 @@ scoop install go task golangci-lint pnpm
 
 - 基线工具链：Go 1.27+、Task 3.55+、golangci-lint 2.16+、pnpm 12+、Node 26+、FFmpeg/ffprobe（外置；探测与拼图需要）。
 - 桌面壳额外需要 Rust（MSVC 工具链）、Microsoft C++ Build Tools 与 WebView2 Runtime；Windows 上可用 `scoop install rustup` 与 `winget install Microsoft.VisualStudio.2022.BuildTools` 安装。
+- 桌面任务通过 `scripts/with-rust.sh` 查找 `cargo`，兼容 PATH 未刷新的 Scoop rustup 安装；脚本仍找不到时先重开终端。
 - 网络受限时 Go 模块可使用 `GOPROXY=https://goproxy.cn,direct`；Playwright 浏览器可使用 `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright`。这类环境配置不要写入仓库。
 - `web/pnpm-workspace.yaml` 的 `allowBuilds.esbuild` 是 pnpm 12 安装前端依赖所必需的，不要删除。
 - `web/package.json` 的 TypeScript 固定在 5.9.x，以匹配当前 `typescript-eslint` 的 peer 范围；升级前先验证 lint。

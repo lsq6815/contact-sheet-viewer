@@ -125,7 +125,10 @@ tasks:
     deps: [build]
     cmds:
       - mkdir -p desktop/src-tauri/binaries
-      - cp dist/csviewer{{if eq OS "windows"}}.exe{{end}} desktop/src-tauri/binaries/csviewer-$(rustc --print host-tuple){{if eq OS "windows"}}.exe{{end}}
+      - |
+        set -e
+        triple=$(bash "{{.TASKFILE_DIR}}/scripts/with-rust.sh" rustc --print host-tuple)
+        cp "dist/csviewer{{if eq OS "windows"}}.exe{{end}}" "desktop/src-tauri/binaries/csviewer-${triple}{{if eq OS "windows"}}.exe{{end}}"
     sh: bash
 
   desktop:dev:
@@ -133,7 +136,7 @@ tasks:
     deps: [desktop:install, desktop:sidecar]
     dir: desktop
     cmds:
-      - pnpm tauri dev
+      - bash "{{.TASKFILE_DIR}}/scripts/with-rust.sh" pnpm tauri dev
     sh: bash
 
   desktop:build:
@@ -141,7 +144,7 @@ tasks:
     deps: [desktop:install, desktop:sidecar]
     dir: desktop
     cmds:
-      - pnpm tauri build --bundles nsis
+      - bash "{{.TASKFILE_DIR}}/scripts/with-rust.sh" pnpm tauri build --bundles nsis
     sh: bash
 
   desktop:selftest:
@@ -155,7 +158,7 @@ tasks:
     desc: Run Rust unit tests for the desktop shell
     dir: desktop/src-tauri
     cmds:
-      - cargo test
+      - bash "{{.TASKFILE_DIR}}/scripts/with-rust.sh" cargo test
     sh: bash
 
   desktop:ci:
