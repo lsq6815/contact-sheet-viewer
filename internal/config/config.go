@@ -17,37 +17,39 @@ import (
 
 // Config contains the runtime settings for the local server.
 type Config struct {
-	Host           string
-	Port           int
-	Open           bool
-	CacheDir       string
-	LogLevel       string
-	FFmpegPath     string
-	FFprobePath    string
-	Token          string
-	Version        string
-	AllowRoots     []string
-	MaxTiles       int
-	MaxUploadGB    int
-	ExtractWorkers int
+	Host             string
+	Port             int
+	Open             bool
+	ExitOnStdinClose bool
+	CacheDir         string
+	LogLevel         string
+	FFmpegPath       string
+	FFprobePath      string
+	Token            string
+	Version          string
+	AllowRoots       []string
+	MaxTiles         int
+	MaxUploadGB      int
+	ExtractWorkers   int
 
 	MaxTranscodeLongSide int
 	Desktop              bool
 }
 
 type fileConfig struct {
-	Host           *string   `toml:"host"`
-	Port           *int      `toml:"port"`
-	Open           *bool     `toml:"open"`
-	CacheDir       *string   `toml:"cache_dir"`
-	LogLevel       *string   `toml:"log_level"`
-	FFmpegPath     *string   `toml:"ffmpeg"`
-	FFprobePath    *string   `toml:"ffprobe"`
-	Token          *string   `toml:"token"`
-	AllowRoots     *[]string `toml:"allow_roots"`
-	MaxTiles       *int      `toml:"max_tiles"`
-	MaxUploadGB    *int      `toml:"max_upload_gb"`
-	ExtractWorkers *int      `toml:"extract_workers"`
+	Host             *string   `toml:"host"`
+	Port             *int      `toml:"port"`
+	Open             *bool     `toml:"open"`
+	ExitOnStdinClose *bool     `toml:"exit_on_stdin_close"`
+	CacheDir         *string   `toml:"cache_dir"`
+	LogLevel         *string   `toml:"log_level"`
+	FFmpegPath       *string   `toml:"ffmpeg"`
+	FFprobePath      *string   `toml:"ffprobe"`
+	Token            *string   `toml:"token"`
+	AllowRoots       *[]string `toml:"allow_roots"`
+	MaxTiles         *int      `toml:"max_tiles"`
+	MaxUploadGB      *int      `toml:"max_upload_gb"`
+	ExtractWorkers   *int      `toml:"extract_workers"`
 
 	MaxTranscodeLongSide *int `toml:"max_transcode_long_side"`
 }
@@ -90,6 +92,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	host := fs.String("host", "", "listen host")
 	port := fs.Int("port", -1, "listen port (0 picks a free port)")
 	open := fs.Bool("open", false, "open the browser after startup")
+	exitOnStdinClose := fs.Bool("exit-on-stdin-close", false, "shut down when stdin closes")
 	cacheDir := fs.String("cache-dir", "", "cache directory")
 	logLevel := fs.String("log-level", "", "log level: debug, info, warn, error")
 	ffmpegPath := fs.String("ffmpeg", "", "path to the ffmpeg binary")
@@ -137,6 +140,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	}
 	if seen["open"] {
 		cfg.Open = *open
+	}
+	if seen["exit-on-stdin-close"] {
+		cfg.ExitOnStdinClose = *exitOnStdinClose
 	}
 	if seen["cache-dir"] {
 		cfg.CacheDir = *cacheDir
@@ -202,6 +208,9 @@ func applyFile(cfg *Config, path string) error {
 	if fc.Open != nil {
 		cfg.Open = *fc.Open
 	}
+	if fc.ExitOnStdinClose != nil {
+		cfg.ExitOnStdinClose = *fc.ExitOnStdinClose
+	}
 	if fc.CacheDir != nil {
 		cfg.CacheDir = *fc.CacheDir
 	}
@@ -248,6 +257,11 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 	if v := getenv("CSVIEWER_OPEN"); v != "" {
 		if open, err := strconv.ParseBool(v); err == nil {
 			cfg.Open = open
+		}
+	}
+	if v := getenv("CSVIEWER_EXIT_ON_STDIN_CLOSE"); v != "" {
+		if exit, err := strconv.ParseBool(v); err == nil {
+			cfg.ExitOnStdinClose = exit
 		}
 	}
 	if v := getenv("CSVIEWER_CACHE_DIR"); v != "" {

@@ -168,6 +168,55 @@ tasks:
       - task desktop:selftest
     sh: bash
 
+  android:backend:
+    desc: Build the Go backend for Android arm64
+    deps: [sync:ui]
+    cmds:
+      - bash scripts/android/build-backend.sh
+    sh: bash
+
+  android:ffmpeg:
+    desc: Cross-compile LGPL FFmpeg and ffprobe for Android arm64
+    cmds:
+      - bash scripts/android/build-ffmpeg.sh {{.CLI_ARGS}}
+    sh: bash
+
+  android:test:
+    desc: Run Android Kotlin unit tests
+    cmds:
+      - bash scripts/android/gradle.sh :app:testDebugUnitTest
+    sh: bash
+
+  android:build:
+    desc: Build the Android debug APK with the Go backend and FFmpeg
+    deps: [android:backend, android:ffmpeg]
+    cmds:
+      - bash scripts/android/gradle.sh :app:assembleDebug
+      - mkdir -p dist/android
+      - cp android/app/build/outputs/apk/debug/app-debug.apk dist/android/csviewer-debug.apk
+    sh: bash
+
+  android:install:
+    desc: Install the Android debug APK on the connected device
+    deps: [android:build]
+    cmds:
+      - bash -c 'source scripts/android/env.sh && "$ADB" install -r dist/android/csviewer-debug.apk'
+    sh: bash
+
+  android:verify:
+    desc: Build, install, and verify the APK on a real Android device over ADB
+    deps: [android:build]
+    cmds:
+      - bash scripts/android/verify-device.sh
+    sh: bash
+
+  android:ci:
+    desc: Run Android unit tests and the real-device verification gate
+    cmds:
+      - task android:test
+      - task android:verify
+    sh: bash
+
   ci:
     desc: Run the full local verification chain
     cmds:

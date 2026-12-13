@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -146,8 +147,12 @@ func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	stdinClosed := stdinCloseSignal(cfg.ExitOnStdinClose, os.Stdin)
+
 	select {
 	case <-ctx.Done():
+	case <-stdinClosed:
+		logger.Info("stdin closed; shutting down")
 	case err := <-serveErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
@@ -177,6 +182,19 @@ func logLevel(value string) slog.Level {
 	}
 }
 
+func stdinCloseSignal(enabled bool, reader io.Reader) <-chan struct{} {
+	if !enabled {
+		return nil
+	}
+
+	closed := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, reader)
+		close(closed)
+	}()
+	return closed
+}
+
 func printUsage() {
 	fmt.Print(`Contact Sheet Viewer backend scaffold
 
@@ -192,6 +210,7 @@ Flags:
   --host string        Listen host (default 127.0.0.1)
   --port int           Listen port, 0 picks a free port (default 8787)
   --open               Open the browser after startup
+  --exit-on-stdin-close  Shut down when stdin closes (Android/desktop embedders)
   --cache-dir string   Cache directory
   --log-level string   debug, info, warn, error (default info)
   --ffmpeg string      Path to the ffmpeg binary

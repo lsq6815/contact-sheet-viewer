@@ -548,25 +548,25 @@ export function App() {
           </div>
         </div>
       ) : null}
-      <header className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
-        <div className="flex items-center gap-3">
-          <Film className="h-6 w-6 text-emerald-400" aria-hidden="true" />
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Contact Sheet Viewer</h1>
-            <p className="text-xs text-zinc-500">
+      <header className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-3 sm:px-6 sm:py-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Film className="h-6 w-6 shrink-0 text-emerald-400" aria-hidden="true" />
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-semibold tracking-tight">Contact Sheet Viewer</h1>
+            <p className="truncate text-xs text-zinc-500">
               Local-first contact sheets ·{' '}
               <span data-testid="app-version">{capabilitiesBody?.serverVersion ?? 'dev'}</span>
             </p>
           </div>
         </div>
-        <span className="rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-400">
+        <span className="shrink-0 rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-400">
           M3
         </span>
       </header>
 
       <form
         onSubmit={handleOpen}
-        className="flex flex-col gap-3 border-b border-zinc-800 px-6 py-4 sm:flex-row sm:items-center"
+        className="flex flex-col gap-3 border-b border-zinc-800 px-4 py-3 sm:flex-row sm:items-center sm:px-6 sm:py-4"
       >
         <label htmlFor="media-path" className="text-sm text-zinc-400">
           本地媒体路径
@@ -617,7 +617,7 @@ export function App() {
       {uploadingName ? (
         <div
           data-testid="upload-progress"
-          className="mx-6 mt-4 flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm text-zinc-300"
+          className="mx-4 mt-4 flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm text-zinc-300 sm:mx-6"
         >
           <Upload className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
           <span className="min-w-0 truncate">正在上传 {uploadingName}</span>
@@ -631,7 +631,7 @@ export function App() {
         <div
           role="alert"
           data-testid="error-banner"
-          className="mx-6 mt-4 flex items-start gap-3 rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300"
+          className="mx-4 mt-4 flex items-start gap-3 rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300 sm:mx-6"
         >
           <span className="min-w-0 flex-1">
             {jobError ?? localError ?? exportError ?? playback.error ?? describeError(error)}
@@ -650,7 +650,7 @@ export function App() {
         </div>
       ) : null}
 
-      <main className="grid gap-5 p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      <main className="grid gap-4 p-4 sm:gap-5 sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <section className="rounded-xl border border-zinc-800 bg-zinc-900/60">
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
             <h2 className="flex items-center gap-2 text-sm font-medium">
@@ -692,7 +692,7 @@ export function App() {
             )}
           </div>
 
-          <div className="flex items-center gap-3 border-t border-zinc-800 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2 border-t border-zinc-800 px-3 py-3 sm:gap-3 sm:px-4">
             {nativeImage ? (
               <span
                 data-testid="native-image-badge"
@@ -740,12 +740,15 @@ export function App() {
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
-                <span data-testid="timecode" className="font-mono text-xs text-zinc-400">
+                <span
+                  data-testid="timecode"
+                  className="whitespace-nowrap font-mono text-xs text-zinc-400"
+                >
                   {formatTimecode(currentTime)} / {formatTimecode(duration)}
                 </span>
                 <span
                   data-testid="frame-number"
-                  className="font-mono text-xs text-zinc-500"
+                  className="whitespace-nowrap font-mono text-xs text-zinc-500"
                   title="VFR 下为近似帧号"
                 >
                   帧 {frameNumber(currentTime, fps)}
@@ -771,7 +774,7 @@ export function App() {
               </>
             )}
             {source?.probe.video ? (
-              <span className="ml-auto text-xs text-zinc-500">
+              <span className="w-full text-xs text-zinc-500 sm:ml-auto sm:w-auto sm:text-right">
                 {source.probe.video.width}×{source.probe.video.height} ·{' '}
                 {source.probe.video.codec.toUpperCase()} · {source.probe.video.fps.toFixed(2)} fps
               </span>
@@ -783,7 +786,7 @@ export function App() {
               data-testid="fullscreen"
               aria-label="全屏"
               title="全屏（F）"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-700 text-zinc-300 transition hover:border-emerald-600 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+              className="hidden h-8 w-8 items-center justify-center rounded-md border border-zinc-700 text-zinc-300 transition hover:border-emerald-600 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50 sm:inline-flex"
             >
               <Maximize className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -809,7 +812,7 @@ export function App() {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-4 py-2 text-xs text-zinc-400">
+          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-3 py-2 text-xs text-zinc-400 sm:px-4">
             <label className="flex items-center gap-1">
               采样
               <select
@@ -926,7 +929,7 @@ export function App() {
             </button>
           </div>
 
-          <div className="p-4">
+          <div className="p-3 sm:p-4">
             {jobRunning ? (
               <div
                 data-testid="job-progress"
@@ -964,7 +967,7 @@ export function App() {
             {createSheet.isPending || jobRunning ? (
               <div
                 data-testid="sheet-loading"
-                className="grid grid-cols-4 gap-2"
+                className="grid grid-cols-3 gap-2 sm:grid-cols-4"
                 aria-label="正在生成拼图"
               >
                 {Array.from({ length: 12 }).map((_, index) => (
@@ -977,66 +980,77 @@ export function App() {
             ) : sheet ? (
               <div className="space-y-4">
                 {sheet.sheets.map((page, pageIndex) => (
-                  <div
-                    key={page.assetId}
-                    className="relative w-full overflow-hidden rounded-lg border border-zinc-800"
-                    style={{ aspectRatio: `${page.width} / ${page.height}` }}
-                  >
-                    <img
-                      src={page.url}
-                      alt={`Contact sheet 第 ${pageIndex + 1} 页`}
-                      className="block h-full w-full select-none"
-                      draggable={false}
-                    />
-                    {sheet.tiles
-                      .filter((tile) => tile.sheet === pageIndex)
-                      .map((tile) => {
-                        const active = tile.index === activeIndex;
-                        return (
-                          <button
-                            key={tile.index}
-                            type="button"
-                            data-testid="tile"
-                            data-index={tile.index}
-                            data-time={tile.time}
-                            aria-label={`跳转到 ${formatTimecode(tile.time)}`}
-                            aria-pressed={active}
-                            onClick={() => seekTo(tile)}
-                            onPointerEnter={(event) =>
-                              setHover({
-                                tile,
-                                page,
-                                x: event.clientX,
-                                y: event.clientY,
-                              })
-                            }
-                            onPointerMove={(event) =>
-                              setHover({
-                                tile,
-                                page,
-                                x: event.clientX,
-                                y: event.clientY,
-                              })
-                            }
-                            onPointerLeave={() => setHover(undefined)}
-                            className={`absolute rounded-[2px] border-2 transition ${
-                              active
-                                ? 'border-emerald-400 bg-emerald-400/20'
-                                : 'border-transparent hover:border-emerald-500/70 hover:bg-emerald-500/10'
-                            }`}
-                            style={{
-                              left: `${(tile.x / page.width) * 100}%`,
-                              top: `${(tile.y / page.height) * 100}%`,
-                              width: `${(tile.w / page.width) * 100}%`,
-                              height: `${(tile.h / page.height) * 100}%`,
-                            }}
-                          >
-                            <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 font-mono text-[10px] leading-4 text-zinc-200">
-                              {formatTimecode(tile.time)}
-                            </span>
-                          </button>
-                        );
-                      })}
+                  <div key={page.assetId} className="w-full overflow-x-auto">
+                    <div
+                      data-testid="sheet-scroll"
+                      className="relative overflow-hidden rounded-lg border border-zinc-800"
+                      style={{
+                        aspectRatio: `${page.width} / ${page.height}`,
+                        minWidth: `${Math.max(320, sheet.params.cols * 56)}px`,
+                      }}
+                    >
+                      <img
+                        src={page.url}
+                        alt={`Contact sheet 第 ${pageIndex + 1} 页`}
+                        className="block h-full w-full select-none"
+                        draggable={false}
+                      />
+                      {sheet.tiles
+                        .filter((tile) => tile.sheet === pageIndex)
+                        .map((tile) => {
+                          const active = tile.index === activeIndex;
+                          return (
+                            <button
+                              key={tile.index}
+                              type="button"
+                              data-testid="tile"
+                              data-index={tile.index}
+                              data-time={tile.time}
+                              aria-label={`跳转到 ${formatTimecode(tile.time)}`}
+                              aria-pressed={active}
+                              onClick={() => seekTo(tile)}
+                              onPointerEnter={(event) => {
+                                if (event.pointerType === 'touch') {
+                                  return;
+                                }
+                                setHover({
+                                  tile,
+                                  page,
+                                  x: event.clientX,
+                                  y: event.clientY,
+                                });
+                              }}
+                              onPointerMove={(event) => {
+                                if (event.pointerType === 'touch') {
+                                  return;
+                                }
+                                setHover({
+                                  tile,
+                                  page,
+                                  x: event.clientX,
+                                  y: event.clientY,
+                                });
+                              }}
+                              onPointerLeave={() => setHover(undefined)}
+                              className={`absolute rounded-[2px] border-2 transition ${
+                                active
+                                  ? 'border-emerald-400 bg-emerald-400/20'
+                                  : 'border-transparent hover:border-emerald-500/70 hover:bg-emerald-500/10'
+                              }`}
+                              style={{
+                                left: `${(tile.x / page.width) * 100}%`,
+                                top: `${(tile.y / page.height) * 100}%`,
+                                width: `${(tile.w / page.width) * 100}%`,
+                                height: `${(tile.h / page.height) * 100}%`,
+                              }}
+                            >
+                              <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 font-mono text-[10px] leading-4 text-zinc-200">
+                                {formatTimecode(tile.time)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1056,7 +1070,7 @@ export function App() {
         </section>
       </main>
 
-      <aside className="mx-6 mb-6 rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
+      <aside className="mx-4 mb-4 rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 sm:mx-6 sm:mb-6">
         <h2 className="mb-3 flex items-center gap-2 text-sm font-medium">
           <Server className="h-4 w-4" aria-hidden="true" />
           服务端能力

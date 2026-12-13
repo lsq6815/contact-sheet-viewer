@@ -3,7 +3,7 @@
 [![CI](https://github.com/lsq6815/contact-sheet-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/lsq6815/contact-sheet-viewer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Contact Sheet Viewer 是一个本地媒体审片工具：打开视频或动图后，一边播放，一边生成按时间、场景或关键帧采样的缩略图拼版（contact sheet）。你可以一眼看清整段素材的内容分布；视频中点击缩略图即可跳到对应时间点，动图会自动循环播放。它适合快速筛选素材、检查动图，以及预览 ProRes、HEVC、MKV 等浏览器不原生支持的格式；提供浏览器界面、命令行和 Windows 桌面应用，所有处理都在本机完成。
+Contact Sheet Viewer 是一个本地媒体审片工具：打开视频或动图后，一边播放，一边生成按时间、场景或关键帧采样的缩略图拼版（contact sheet）。你可以一眼看清整段素材的内容分布；视频中点击缩略图即可跳到对应时间点，动图会自动循环播放。它适合快速筛选素材、检查动图，以及预览 ProRes、HEVC、MKV 等浏览器不原生支持的格式；提供浏览器界面、命令行、Windows 桌面应用和 Android 应用，所有处理都在本机完成。
 
 主要功能：
 
@@ -11,10 +11,10 @@ Contact Sheet Viewer 是一个本地媒体审片工具：打开视频或动图�
 - **播放与拼图联动**：点击任意缩略图跳到对应时间，当前播放位置高亮；悬停可放大查看，支持逐帧、快捷键和全屏。
 - **兼容专业格式**：ProRes、HEVC、MKV 等浏览器不原生支持的素材，会自动转换成可播放的视频。
 - **按审片习惯调整视图**：12/24/48/96 格密度、列数可调，高分屏下自动使用更清晰的缩略图；可导出单页 JPEG，多页时打包为 zip。
-- **打开方式灵活**：输入本地路径、使用系统文件选择器或直接拖拽；桌面版可直接选择本地文件，不必复制大文件。
+- **打开方式灵活**：输入本地路径、使用系统文件选择器或直接拖拽；桌面版和 Android 版可直接选择本地文件。
 - **动图与画面提示**：GIF/APNG/WebP 循环播放；高动态范围（HDR）、透明通道等特殊情况会给出提示。
 - **本地优先**：默认只允许本机访问，文件读取限制在指定目录，不需要账号或上传到云端。
-- **三种使用方式**：浏览器界面、命令行工具（探测素材、生成拼图、清理缓存）和 Windows 桌面应用。
+- **四种使用方式**：浏览器界面、命令行工具（探测素材、生成拼图、清理缓存）、Windows 桌面应用和 Android 应用；Android 版内置后端与自建 LGPL FFmpeg，可直接在手机上审片。
 
 桌面自动更新、在服务器上运行等能力仍在规划中。
 
@@ -56,6 +56,8 @@ Contact Sheet Viewer 是一个本地媒体审片工具：打开视频或动图�
 │   ├── version/              # semver、版本文件与 CHANGELOG 同步、Git 发布
 │   └── webui/                # go:embed 前端产物与 SPA fallback
 ├── desktop/                  # Tauri v2 桌面壳（sidecar、原生对话框、单实例）
+├── android/                  # Kotlin + WebView Android 壳（Gradle 工程）
+├── scripts/android/          # Android 交叉编译、Gradle 与真机验证脚本
 ├── web/                      # React 应用、Orval 配置、Playwright
 ├── scripts/smoke.sh          # 启动二进制并校验 HTTP/UI
 ├── Taskfile.yml
@@ -72,6 +74,7 @@ Contact Sheet Viewer 是一个本地媒体审片工具：打开视频或动图�
 - FFmpeg 与 ffprobe（探测与拼图需要；缺失时服务仍可启动，相关端点返回 `ffmpeg_unavailable`）
 - 网络可访问 Go module proxy、npm registry、Playwright 下载源
 - 桌面壳额外需要 Rust（MSVC 工具链）、Microsoft C++ Build Tools 与 WebView2 Runtime
+- Android 壳额外需要 JDK 17+、Android SDK（platform 36 / build-tools 36）、NDK 27、GNU make 与 `adb`；`ANDROID_HOME` 默认探测 `%LOCALAPPDATA%\Android\Sdk`
 
 ### 安装工具链（Windows）
 
@@ -160,6 +163,27 @@ task desktop:ci        # 测试 + 构建 + 自检
 
 桌面模式通过原生文件对话框选择媒体，并把路径交给 `POST /v1/sources`；浏览器模式仍是文件上传/路径输入。第二次启动会聚焦已有窗口，不会启动第二个 sidecar。`--selftest` 会启动 sidecar、校验握手、`/healthz` 与内嵌 UI 后退出。桌面模式只额外放开 Tauri IPC 所需的 `connect-src`，其余安全默认值不变。
 
+## Android 壳
+
+`android/` 是一个独立的 Kotlin + 系统 WebView 工程。APK 启动时从 `nativeLibraryDir` 执行随包的 Go 后端 `libcsviewer.so`，读取 stdout 握手 JSON，并让 WebView 加载 `http://127.0.0.1:<port>/`；因此 Android 与桌面/Web 共用同一套 Cookie、CSRF、Range、上传与 HLS 链路。后端与 FFmpeg 以 `lib*.so` 放入 APK 的 `arm64-v8a` ABI，安装后由系统解压到可执行的 native library 目录。
+
+```bash
+task android:build    # 交叉编译 Go 与 LGPL FFmpeg，构建 debug APK
+task android:test     # Kotlin 单元测试
+task android:install  # adb install -r
+task android:verify   # 真机端到端验证
+```
+
+产物：
+
+- APK：`dist/android/csviewer-debug.apk`
+- FFmpeg/ffprobe：`android/app/src/main/jniLibs/arm64-v8a/libffmpeg.so`、`libffprobe.so`（构建产物，不提交）
+- 验证证据：`.tmp/android-verify/`（报告、截图、logcat、拼图 JPEG，不提交）
+
+FFmpeg 由 `scripts/android/build-ffmpeg.sh` 使用 NDK 27 从固定版本源码交叉编译，禁用 GPL 组件与转码所需的 `libx264`；Android 端以直放/remux 与拼图为主，HLS 转码不是当前验证门。Go 后端在 Android 构建中使用 NDK clang 外部链接，FFmpeg 链接带 `-Wl,-z,max-page-size=16384`，三个原生库在 APK 中均为 16 KB ELF 对齐。Android 端媒体打开使用 WebView 的 `<input type=file>` 上传链路，不新增绕过允许根目录的读取路径。
+
+真机验证需要 `ANDROID_HOME`（默认 `%LOCALAPPDATA%\Android\Sdk`）与一台已授权的 `adb` 设备。`task android:verify` 会安装 APK、启动应用、从 logcat 读取动态端口、`adb forward` 后检查 `/healthz` 与 UI、用 Cookie+CSRF 上传测试视频、取回拼图 JPEG、创建播放会话并保存设备截图；没有设备或应用崩溃时会失败，不会回退到模拟器。
+
 ## Task 命令
 
 | 命令 | 说明 |
@@ -182,6 +206,11 @@ task desktop:ci        # 测试 + 构建 + 自检
 | `task desktop:test` | Rust 单元测试（含 sidecar 握手解析） |
 | `task desktop:selftest` | 运行打包 exe 的 sidecar 自检 |
 | `task desktop:ci` | 桌面测试 + 构建 + 自检 |
+| `task android:build` | 交叉编译 Go/FFmpeg 并构建 Android debug APK |
+| `task android:test` | Android Kotlin 单元测试 |
+| `task android:install` | 构建并通过 ADB 安装 debug APK |
+| `task android:verify` | 构建、安装并在真机上验证健康检查、UI、拼图与播放 |
+| `task android:ci` | Android 单测 + 真机验证 |
 | `task ci` | 依次执行 gen、lint、test、build、smoke、e2e |
 
 ## 版本管理
@@ -252,6 +281,7 @@ gh workflow run release.yml -f tag=v1.0.0
 | `--host` | `CSVIEWER_HOST` | `127.0.0.1` | 监听地址 |
 | `--port` | `CSVIEWER_PORT` | `8787` | `0` 自动选择空闲端口 |
 | `--open` | `CSVIEWER_OPEN` | `false` | 启动后打开浏览器 |
+| `--exit-on-stdin-close` | `CSVIEWER_EXIT_ON_STDIN_CLOSE` | `false` | stdin 关闭时退出，供桌面/Android 壳托管进程 |
 | `--cache-dir` | `CSVIEWER_CACHE_DIR` | 系统缓存目录 | 缓存根目录 |
 | `--log-level` | `CSVIEWER_LOG_LEVEL` | `info` | `debug/info/warn/error` |
 | `--ffmpeg` | `FFMPEG_PATH` | 自动发现 | ffmpeg 路径 |
@@ -323,6 +353,14 @@ task desktop:ci
 ```
 
 它将构建 NSIS 安装包，运行 Rust 单测，并运行 `csviewer-desktop.exe --selftest`，检查 sidecar 握手、`/healthz` 与内嵌 UI。
+
+Android 壳单独验证：
+
+```bash
+task android:ci
+```
+
+它运行 Kotlin 单测与真机端到端验证。真机门要求 ADB 设备在线，验证内容见上文「Android 壳」。
 
 ## 安全边界
 

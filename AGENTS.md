@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Contact Sheet Viewer 是可运行的本地单用户审片工具，当前版本见根目录 `VERSION`（现为 1.0.0），已完成 M0–M3：health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform/interval/scene/keyframe 四种采样、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格、密度/列数控制、悬停预览、逐帧与快捷键、单页/多页导出、HDR tonemap/alpha 提示、`probe`/`sheet`/`cache clear` CLI、Tauri sidecar/原生文件对话框/单实例/NSIS 打包。自动更新、Docker 与服务端模式尚未实现，详见 `docs/ARCHITECTURE.md` §16.1。
+Contact Sheet Viewer 是可运行的本地单用户审片工具，当前版本见根目录 `VERSION`（现为 1.0.0），已完成 M0–M3：health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform/interval/scene/keyframe 四种采样、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格、密度/列数控制、悬停预览、逐帧与快捷键、单页/多页导出、HDR tonemap/alpha 提示、`probe`/`sheet`/`cache clear` CLI、Tauri sidecar/原生文件对话框/单实例/NSIS 打包、Kotlin WebView Android 壳（内置 Go 后端与 LGPL FFmpeg）。自动更新、Docker 与服务端模式尚未实现，详见 `docs/ARCHITECTURE.md` §16.1。
 
 - 架构与边界：`docs/ARCHITECTURE.md`（as-built 基线，未实现项见 §16.1）
 - 安装、配置与命令：`README.md`
@@ -21,6 +21,8 @@ scoop install go task golangci-lint pnpm
 
 - 基线工具链：Go 1.27+、Task 3.55+、golangci-lint 2.16+、pnpm 12+、Node 26+、FFmpeg/ffprobe（外置；探测、拼图与转码需要）。发布包不内置 FFmpeg，需用户自行安装或通过路径指定。
 - 桌面壳额外需要 Rust（MSVC 工具链）、Microsoft C++ Build Tools 与 WebView2 Runtime；Windows 上可用 `scoop install rustup` 与 `winget install Microsoft.VisualStudio.2022.BuildTools` 安装。
+- Android 壳额外需要 JDK 17+、Android SDK（platform 36、build-tools 36）、NDK 27、GNU make、Rust 不需要；`ANDROID_HOME` 默认探测 `%LOCALAPPDATA%\Android\Sdk`，也可显式设置。真机验证需要 `adb`（`$ANDROID_HOME/platform-tools`）与一台已授权设备。
+- Android 的 FFmpeg/ffprobe 由 `scripts/android/build-ffmpeg.sh` 用 NDK 从源码交叉编译并固定 SHA256；不要改用来源不明的预编译包。
 - 桌面任务通过 `scripts/with-rust.sh` 查找 `cargo`，兼容 PATH 未刷新的 Scoop rustup 安装；脚本仍找不到时先重开终端。
 - 网络受限时 Go 模块可使用 `GOPROXY=https://goproxy.cn,direct`；Playwright 浏览器可使用 `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright`。这类环境配置不要写入仓库。
 - `web/pnpm-workspace.yaml` 的 `allowBuilds.esbuild` 是 pnpm 12 安装前端依赖所必需的，不要删除。
@@ -33,6 +35,8 @@ api/                  OpenAPI 契约与 oapi-codegen 配置
 cmd/csviewer/         进程入口（serve / probe / sheet / cache / version / help）
 cmd/bumpversion/      版本升级工具（版本、CHANGELOG、生成客户端、commit、tag）
 desktop/              Tauri v2 桌面壳（sidecar、原生对话框、单实例、NSIS）
+android/              Kotlin + WebView Android 壳（Gradle、内置 Go 后端与 FFmpeg）
+scripts/android/      Android 交叉编译、Gradle 与真机验证脚本
 docs/                 ARCHITECTURE.md（as-built 架构基线与后续项）
 internal/api/         路由、中间件、strict handler、SSE
 internal/api/gen/     生成的 Go API 代码（禁止手改）
@@ -81,6 +85,11 @@ scripts/with-rust.sh  定位 cargo，兼容 Scoop rustup
 | `task desktop:test` | Rust 单元测试（含 sidecar 握手解析） |
 | `task desktop:selftest` | 运行打包 exe 的 sidecar 自检 |
 | `task desktop:ci` | 桌面测试 + 构建 + 自检 |
+| `task android:build` | 交叉编译 Go/FFmpeg 并构建 Android debug APK |
+| `task android:test` | Android Kotlin 单元测试 |
+| `task android:install` | 构建并通过 ADB 安装 debug APK |
+| `task android:verify` | 构建、安装并在真机上验证健康检查、UI、拼图与播放 |
+| `task android:ci` | Android 单测 + 真机验证 |
 | `task ci` | gen + diff 检查 + lint + test + build + smoke + e2e |
 
 ## 开发规则
@@ -119,6 +128,17 @@ scripts/with-rust.sh  定位 cargo，兼容 Scoop rustup
 - 原生文件对话框选中的路径通过 `POST /v1/sources` 注册；不要为桌面壳新增绕过允许根目录的读取路径。
 - 桌面构建用 `task desktop:build`，验证用 `task desktop:ci`（Rust 单测 + 构建 + selftest）；`desktop/src-tauri/binaries/`、`target/` 与 `gen/` 不提交。
 
+### Android 壳
+
+- `android/` 是独立的 Kotlin + 系统 WebView 工程；启动时从 `applicationInfo.nativeLibraryDir` 执行 `libcsviewer.so`，WebView 加载其动态端口 `http://127.0.0.1:<port>/`，保持同源 Cookie/CSRF/Range/HLS 链路。
+- Go 后端与 FFmpeg/ffprobe 以 `lib*.so` 形式放入 `android/app/src/main/jniLibs/arm64-v8a/`，通过 `packaging.jniLibs.useLegacyPackaging = true` 保证安装后可执行；这些二进制是构建产物，不提交。
+- FFmpeg 只使用自建 LGPL 静态构建，不启用 GPL 组件；不要在 Android 端新增绕过 `internal/sources` 允许根目录的读取路径。
+- Android 16+ 要求原生库 16 KB 对齐：FFmpeg 链接带 `-Wl,-z,max-page-size=16384`；Go 后端为外部链接（仅 Android 构建使用 `CGO_ENABLED=1` + NDK clang），桌面与其他构建仍保持 `CGO_ENABLED=0`。修改链接方式时用 `llvm-readelf -l` 确认 LOAD 段 `0x4000`。
+- FFmpeg 的 `ffbuild/library.mak` 必须通过 `scripts/android/ffmpeg-library-rsp.patch` 使用 `$(file ...)` 响应文件归档，避免 Windows 命令行长度限制；构架脚本会自动应用该补丁。
+- 后端通过 `serve --port 0 --open=false --exit-on-stdin-close` 启动，父进程退出时 stdin 关闭并触发优雅关闭；stdout 只用于握手 JSON。
+- Android 默认只监听 `127.0.0.1`，不放开 LAN、不加明文全局放行；`network_security_config` 只允许回环明文。
+- 构建用 `task android:build`，验证用 `task android:verify`（真实设备 + ADB）；不得用模拟器或伪造截图代替。
+
 ### 版本
 
 - 根目录 `VERSION` 是权威版本源；`Taskfile.yml`、`web/package.json`、`api/openapi.yaml` 的版本必须与它一致。
@@ -133,14 +153,14 @@ scripts/with-rust.sh  定位 cargo，兼容 Scoop rustup
 
 - 行为变化必须补测试：后端优先 Go `httptest`，前端优先 Vitest + Testing Library，跨层流程加 Playwright。
 - 不得删除测试、跳过检查或降低阈值来让命令通过。
-- 提交前运行 `task ci`；桌面改动额外运行 `task desktop:ci`。CI 在 Linux 上执行 `task ci`，桌面壳在 Windows 上通过 `task desktop:ci` 或 release workflow 验证。
+- 提交前运行 `task ci`；桌面改动额外运行 `task desktop:ci`，Android 改动额外运行 `task android:test` 与 `task android:verify`。CI 在 Linux 上执行 `task ci`，桌面壳在 Windows 上通过 `task desktop:ci` 或 release workflow 验证；Android 构建在 Windows 上验证。
 - 格式化以 `task fmt` 为准；Go 使用 gofmt，前端使用 Prettier。
 
 ### 范围
 
-- 未经明确要求，不要实现自动更新、Docker 或服务端模式；这些属于后续里程碑。路径注册、上传、探测、直放、四种采样、密度/悬停/逐帧/导出、jobs/SSE/取消、remux/HLS、动图与 HDR/alpha 处理、CLI 与桌面壳已经实现。
+- 未经明确要求，不要实现自动更新、Docker 或服务端模式；这些属于后续里程碑。路径注册、上传、探测、直放、四种采样、密度/悬停/逐帧/导出、jobs/SSE/取消、remux/HLS、动图与 HDR/alpha 处理、CLI、桌面壳与 Android 壳已经实现。
 - 拼图是异步任务：命中缓存返回 200 + Sheet；未命中提交 job 并返回 202，前端通过轮询或 SSE 获取进度与结果。同类同 Source 任务由 jobs 队列串行执行。
 - 本地文件访问必须经过 `internal/sources` 的允许根目录校验；不要新增绕过白名单的文件读取路径。只有服务端自写的上传副本（`internal/uploads`）可以通过 `RegisterStored` 跳过白名单。
 - 不要修改 `docs/ARCHITECTURE.md` 作为实现取巧手段；架构变化先讨论并单独更新文档。当前文档是 as-built 基线，未实现项统一放在 §16.1，不要删除后续项来掩盖未实现能力。
-- 不要提交 `dist/`、`web/dist/`、`internal/webui/dist/` 的构建产物、`desktop/src-tauri/target/`、`desktop/src-tauri/binaries/`、`desktop/src-tauri/gen/`、`node_modules/`、`.tmp/`、Playwright 报告或本地 `config.toml`。
+- 不要提交 `dist/`、`web/dist/`、`internal/webui/dist/` 的构建产物、`android/app/build/`、`android/app/src/main/jniLibs/`、`android/.gradle/`、`android/.cache/`、`android/local.properties`、`desktop/src-tauri/target/`、`desktop/src-tauri/binaries/`、`desktop/src-tauri/gen/`、`node_modules/`、`.tmp/`、Playwright 报告或本地 `config.toml`。
 - 不要修改全局 Git 配置，不要 push 远程，除非用户明确要求。

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Contact Sheet Viewer</string>
+    <string name="starting">正在启动本地服务…</string>
+    <string name="backend_failed">本地服务启动失败：%1$s</string>
+</resources>
