@@ -87,8 +87,17 @@ type H264Encoder struct {
 	Hardware bool
 }
 
+var h264EncoderCandidates = []H264Encoder{
+	{Name: "h264_videotoolbox", Hardware: true},
+	{Name: "h264_nvenc", Hardware: true},
+	{Name: "h264_qsv", Hardware: true},
+	{Name: "h264_amf", Hardware: true},
+	{Name: "libx264"},
+}
+
 // DetectH264Encoder prefers a platform hardware encoder and falls back to
-// libx264. It returns libx264 when detection fails.
+// libx264. Advertised hardware encoders are probed with a tiny encode because
+// FFmpeg can list encoders whose drivers or devices are unavailable.
 func DetectH264Encoder(ctx context.Context, ffmpegPath string) H264Encoder {
 	fallback := H264Encoder{Name: "libx264"}
 	if ffmpegPath == "" {
@@ -99,7 +108,19 @@ func DetectH264Encoder(ctx context.Context, ffmpegPath string) H264Encoder {
 	if err != nil {
 		return fallback
 	}
-	return parseH264Encoder(string(out))
+	return selectH264Encoder(string(out), func(name string) bool {
+		return encoderWorks(ctx, ffmpegPath, name)
+	})
+}
+
+func encoderWorks(ctx context.Context, ffmpegPath, name string) bool {
+	cmd := exec.CommandContext(ctx, ffmpegPath,
+		"-hide_banner", "-v", "error", "-nostdin",
+		"-f", "lavfi", "-i", "color=c=black:s=64x64:r=10",
+		"-frames:v", "1", "-pix_fmt", "yuv420p",
+		"-c:v", name, "-f", "null", "-",
+	)
+	return cmd.Run() == nil
 }
 
 // DetectHDRTonemap reports whether FFmpeg provides the zscale and tonemap
@@ -127,14 +148,10 @@ func parseHDRTonemap(output string) bool {
 }
 
 func parseH264Encoder(output string) H264Encoder {
-	candidates := []H264Encoder{
-		{Name: "h264_videotoolbox", Hardware: true},
-		{Name: "h264_nvenc", Hardware: true},
-		{Name: "h264_qsv", Hardware: true},
-		{Name: "h264_amf", Hardware: true},
-		{Name: "libx264"},
-	}
+	return selectH264Encoder(output, func(string) bool { return true })
+}
 
+func selectH264Encoder(output string, works func(string) bool) H264Encoder {
 	available := make(map[string]bool)
 	for _, line := range strings.Split(output, "\n") {
 		fields := strings.Fields(line)
@@ -143,8 +160,11 @@ func parseH264Encoder(output string) H264Encoder {
 		}
 	}
 
-	for _, candidate := range candidates {
-		if available[candidate.Name] {
+	for _, candidate := range h264EncoderCandidates {
+		if !available[candidate.Name] {
+			continue
+		}
+		if !candidate.Hardware || works(candidate.Name) {
 			return candidate
 		}
 	}

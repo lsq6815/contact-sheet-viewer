@@ -89,7 +89,7 @@ func run(args []string) error {
 	jobManager := jobs.New(min(4, runtime.NumCPU()))
 	defer jobManager.Close()
 
-	encoderCtx, encoderCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	encoderCtx, encoderCancel := context.WithTimeout(context.Background(), 15*time.Second)
 	encoder := platform.DetectH264Encoder(encoderCtx, ffmpeg.FFmpegPath)
 	encoderCancel()
 	playbackService := playback.New(cacheStore, ffmpeg.FFmpegPath, cfg.MaxTranscodeLongSide, encoder, ffmpeg.HDRTonemap)
