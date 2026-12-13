@@ -4,9 +4,9 @@
 
 ## 项目定位
 
-Contact Sheet Viewer 的可运行前后端应用，当前完成 M3「扩展」的 CLI 与 Windows Tauri 桌面壳。已实现 health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform/interval/scene/keyframe 四种采样、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格、密度/列数控制、悬停预览、逐帧与快捷键、单页/多页导出、HDR tonemap/alpha 提示、`probe`/`sheet`/`cache clear` CLI、Tauri sidecar/原生文件对话框/单实例/NSIS 打包。自动更新、Docker 与服务端模式留待后续。
+Contact Sheet Viewer 是可运行的本地单用户审片工具，当前版本见根目录 `VERSION`（现为 1.0.0），已完成 M0–M3：health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform/interval/scene/keyframe 四种采样、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格、密度/列数控制、悬停预览、逐帧与快捷键、单页/多页导出、HDR tonemap/alpha 提示、`probe`/`sheet`/`cache clear` CLI、Tauri sidecar/原生文件对话框/单实例/NSIS 打包。自动更新、Docker 与服务端模式尚未实现，详见 `docs/ARCHITECTURE.md` §16.1。
 
-- 架构与边界：`docs/ARCHITECTURE.md`
+- 架构与边界：`docs/ARCHITECTURE.md`（as-built 基线，未实现项见 §16.1）
 - 安装、配置与命令：`README.md`
 - 技术栈与版本：`README.md` 的「技术栈」表
 
@@ -19,7 +19,7 @@ Contact Sheet Viewer 的可运行前后端应用，当前完成 M3「扩展」�
 scoop install go task golangci-lint pnpm
 ```
 
-- 基线工具链：Go 1.27+、Task 3.55+、golangci-lint 2.16+、pnpm 12+、Node 26+、FFmpeg/ffprobe（外置；探测与拼图需要）。
+- 基线工具链：Go 1.27+、Task 3.55+、golangci-lint 2.16+、pnpm 12+、Node 26+、FFmpeg/ffprobe（外置；探测、拼图与转码需要）。发布包不内置 FFmpeg，需用户自行安装或通过路径指定。
 - 桌面壳额外需要 Rust（MSVC 工具链）、Microsoft C++ Build Tools 与 WebView2 Runtime；Windows 上可用 `scoop install rustup` 与 `winget install Microsoft.VisualStudio.2022.BuildTools` 安装。
 - 桌面任务通过 `scripts/with-rust.sh` 查找 `cargo`，兼容 PATH 未刷新的 Scoop rustup 安装；脚本仍找不到时先重开终端。
 - 网络受限时 Go 模块可使用 `GOPROXY=https://goproxy.cn,direct`；Playwright 浏览器可使用 `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright`。这类环境配置不要写入仓库。
@@ -31,26 +31,33 @@ scoop install go task golangci-lint pnpm
 ```text
 api/                  OpenAPI 契约与 oapi-codegen 配置
 cmd/csviewer/         进程入口（serve / probe / sheet / cache / version / help）
-cmd/bumpversion/      版本升级工具（更新版本与 CHANGELOG、生成客户端、commit、tag）
+cmd/bumpversion/      版本升级工具（版本、CHANGELOG、生成客户端、commit、tag）
 desktop/              Tauri v2 桌面壳（sidecar、原生对话框、单实例、NSIS）
-internal/api/         路由、中间件、strict handler
+docs/                 ARCHITECTURE.md（as-built 架构基线与后续项）
+internal/api/         路由、中间件、strict handler、SSE
 internal/api/gen/     生成的 Go API 代码（禁止手改）
 internal/cache/       内容寻址拼图与 remux 媒体缓存
 internal/cli/         probe / sheet / cache clear 子命令
 internal/config/      flag > env > TOML > 默认值
 internal/jobs/        任务队列、worker、进度、取消与 SSE 事件
 internal/media/       ffprobe 调用、探测模型与播放建议
-internal/platform/    FFmpeg/编码器发现、打开浏览器
+internal/platform/    FFmpeg/编码器/HDR 能力发现、打开浏览器
 internal/playback/    播放决策、remux、HLS 会话与清理
 internal/session/     内存会话与 CSRF
 internal/sheet/       四种采样策略、抽帧、JPEG 拼图与分页
 internal/sources/     路径校验、指纹、LRU Source 注册表
 internal/uploads/     浏览器上传流式落盘、文件名清洗与清理
+internal/version/     semver、版本文件/CHANGELOG 同步、Git 发布
 internal/webui/       go:embed 前端产物与 SPA fallback
-web/                  React 应用、Orval 配置、Playwright
+web/                  React 应用、Orval 配置、Playwright（e2e/）
+.github/workflows/    ci.yml（Linux task ci）与 release.yml（tag 发布）
+config.example.toml   TOML 配置示例
+Taskfile.yml          任务入口（dev/gen/lint/test/build/ci/desktop:*）
+go.mod / go.sum       Go 模块与依赖锁定
 VERSION               权威版本号
 CHANGELOG.md          版本变更记录（bump-version 自动维护）
 scripts/smoke.sh      二进制 HTTP/UI 冒烟
+scripts/with-rust.sh  定位 cargo，兼容 Scoop rustup
 ```
 
 ## 常用命令
@@ -60,19 +67,21 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 | `task dev` | 并行启动 Go 后端（8787）与 Vite（5173） |
 | `task gen` | 从 OpenAPI 生成 Go strict server 与 TS 客户端 |
 | `task bump-version -- patch` | 升级版本、写入 CHANGELOG、生成客户端、提交并打 `vX.Y.Z` tag |
-| `task version:check` | 校验版本号与 CHANGELOG 最新小节一致（lint 已包含） |
+| `task version:check` | 校验 VERSION、Taskfile、package.json、OpenAPI 与 CHANGELOG 最新小节一致（lint 已包含） |
 | `task fmt` | gofmt + Prettier |
-| `task lint` | gofmt 检查、go vet、golangci-lint、ESLint、Prettier、tsc |
+| `task lint` | gofmt 检查、版本一致性、go vet、golangci-lint、ESLint、Prettier、tsc |
 | `task test` | Go 单测 + Vitest |
 | `task build` | 构建前端、同步 embed 目录、编译 `dist/csviewer(.exe)` |
 | `task smoke` | 启动二进制并校验 health / session / capabilities / 内嵌 UI |
-| `task e2e` | Playwright 覆盖拼图/播放/seek 与 M2 采样、密度、悬停、逐帧、导出、HDR/alpha |
+| `task e2e` | Playwright 覆盖打开/上传、拼图/播放/seek、转码与动图、采样/密度/悬停/逐帧/导出、HDR/alpha |
+| `task desktop:install` | 安装 Tauri CLI 依赖 |
+| `task desktop:sidecar` | 构建并暂存 sidecar |
 | `task desktop:dev` | 启动 Tauri 桌面窗口（自动构建 sidecar） |
 | `task desktop:build` | 构建桌面 exe 与 NSIS 安装包 |
 | `task desktop:test` | Rust 单元测试（含 sidecar 握手解析） |
 | `task desktop:selftest` | 运行打包 exe 的 sidecar 自检 |
 | `task desktop:ci` | 桌面测试 + 构建 + 自检 |
-| `task ci` | gen + lint + test + build + smoke + e2e |
+| `task ci` | gen + diff 检查 + lint + test + build + smoke + e2e |
 
 ## 开发规则
 
@@ -96,7 +105,8 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 - 服务端状态使用 TanStack Query；高频播放器状态使用 Zustand。
 - API 调用使用生成的客户端与 `web/src/lib/api/http.ts` 的 `customFetch`，它会带上 Cookie、CSRF 与响应包装。
 - 样式使用 Tailwind CSS；保持深色、紧凑的审片工具风格。
-- 拼图参数、悬停/导出与逐帧/快捷键逻辑放在 `web/src/lib/contact-sheet` 与 `web/src/features/*` 的纯函数或 hook 中，并用 Vitest 覆盖。
+- 拼图参数在 `web/src/lib/contact-sheet`，悬停/导出在 `web/src/features/contact-sheet`，逐帧/快捷键在 `web/src/features/player`，浏览器能力上报在 `web/src/lib/playback`；优先纯函数或 hook，并用 Vitest 覆盖。
+- 拼图网格当前是全量 DOM + 绝对定位按钮，不使用虚拟滚动或组件库；大规模网格优化前先更新架构文档。
 - 页面不得产生 console error；Playwright 冒烟会检查。
 - 桌面模式通过 `web/src/lib/desktop.ts` 检测 Tauri 运行时并调用原生对话框；浏览器模式保持原有上传/路径输入。
 
@@ -112,8 +122,9 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 ### 版本
 
 - 根目录 `VERSION` 是权威版本源；`Taskfile.yml`、`web/package.json`、`api/openapi.yaml` 的版本必须与它一致。
-- 发布使用 `task bump-version -- patch|minor|major|auto|X.Y.Z`：更新版本、按 Conventional Commits 写入 `CHANGELOG.md` 新小节、运行 `task gen`、创建提交与注解 tag，不 push 远程。
-- 推送 `v*` tag 会触发 `.github/workflows/release.yml`：校验 tag 与 `VERSION`、运行 `task ci`、构建 CLI 多平台压缩包与（存在 `desktop/` 时）Windows NSIS 安装包，并创建 GitHub Release。已有 tag 用 `gh workflow run release.yml -f tag=vX.Y.Z` 补发。
+- 发布使用 `task bump-version -- patch|minor|major|auto|X.Y.Z`：更新版本、按 Conventional Commits 写入 `CHANGELOG.md` 新小节、运行 `task gen`、创建提交与注解 tag，不 push 远程。提交/打 tag 前要求工作树干净且已配置 `git user.name` / `user.email`。
+- 预演与拆分：`--dry-run` 只展示变更；`--no-git` 更新文件并生成客户端，但不提交、不打 tag。
+- 推送 `v*` tag 会触发 `.github/workflows/release.yml`：校验 tag 与 `VERSION`、运行 `task ci`、构建 CLI 多平台压缩包与（存在 `desktop/` 时）Windows NSIS 安装包，并创建 GitHub Release。已有 tag 用 `gh workflow run release.yml -f tag=vX.Y.Z` 补发；旧 tag 可加 `-f run_tests=false` 只构建产物。
 - `auto` 按 Conventional Commits 推导：`feat` → minor，`fix`/`perf` → patch，`!` 或 `BREAKING CHANGE` → major，其余类型不升级；扫描最近 `v*` tag，没有 tag 时从最后一次修改 `VERSION` 的提交开始。
 - `CHANGELOG.md` 采用 Keep a Changelog 格式；新小节从最近 `v*` tag 之后的提交生成，`chore`/`docs`/`test`/`style`/`build`/`ci` 不写入，breaking change 标记 `**BREAKING**`。
 - 不要只手工修改其中一处版本；`task version:check` 会在 lint 中校验版本声明与 CHANGELOG 最新小节的一致性（CHANGELOG 不存在时跳过，兼容旧 tag 补发）。
@@ -122,7 +133,7 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 
 - 行为变化必须补测试：后端优先 Go `httptest`，前端优先 Vitest + Testing Library，跨层流程加 Playwright。
 - 不得删除测试、跳过检查或降低阈值来让命令通过。
-- 提交前运行 `task ci`；桌面改动额外运行 `task desktop:ci`。CI 在 Linux 上执行 `task ci`，桌面构建在 Windows 上验证。
+- 提交前运行 `task ci`；桌面改动额外运行 `task desktop:ci`。CI 在 Linux 上执行 `task ci`，桌面壳在 Windows 上通过 `task desktop:ci` 或 release workflow 验证。
 - 格式化以 `task fmt` 为准；Go 使用 gofmt，前端使用 Prettier。
 
 ### 范围
@@ -130,6 +141,6 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 - 未经明确要求，不要实现自动更新、Docker 或服务端模式；这些属于后续里程碑。路径注册、上传、探测、直放、四种采样、密度/悬停/逐帧/导出、jobs/SSE/取消、remux/HLS、动图与 HDR/alpha 处理、CLI 与桌面壳已经实现。
 - 拼图是异步任务：命中缓存返回 200 + Sheet；未命中提交 job 并返回 202，前端通过轮询或 SSE 获取进度与结果。同类同 Source 任务由 jobs 队列串行执行。
 - 本地文件访问必须经过 `internal/sources` 的允许根目录校验；不要新增绕过白名单的文件读取路径。只有服务端自写的上传副本（`internal/uploads`）可以通过 `RegisterStored` 跳过白名单。
-- 不要修改 `docs/ARCHITECTURE.md` 作为实现取巧手段；架构变化先讨论并单独更新文档。
+- 不要修改 `docs/ARCHITECTURE.md` 作为实现取巧手段；架构变化先讨论并单独更新文档。当前文档是 as-built 基线，未实现项统一放在 §16.1，不要删除后续项来掩盖未实现能力。
 - 不要提交 `dist/`、`web/dist/`、`internal/webui/dist/` 的构建产物、`desktop/src-tauri/target/`、`desktop/src-tauri/binaries/`、`desktop/src-tauri/gen/`、`node_modules/`、`.tmp/`、Playwright 报告或本地 `config.toml`。
 - 不要修改全局 Git 配置，不要 push 远程，除非用户明确要求。
