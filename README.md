@@ -1,0 +1,177 @@
+# Contact Sheet Viewer
+
+按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 搭建的可运行前后端脚手架，作为 M0 的工程基线。
+
+当前版本只包含工程骨架与最小链路：
+
+- Go 本地服务：`/healthz`、`/v1/capabilities`、`/v1/session`
+- OpenAPI 3.1 契约，生成 Go strict server 与 TypeScript React Query 客户端
+- React 应用壳：播放器占位、contact sheet 占位网格、服务端能力面板
+- 配置优先级、结构化日志、请求 ID、优雅关闭、Host/Origin 校验、Cookie 会话、CSRF、安全响应头
+- Go 单测、Vitest、Playwright 冒烟、golangci-lint、ESLint、Prettier、TypeScript 检查
+- 单二进制构建，前端产物通过 `go:embed` 打入
+
+媒体探测、拼图、转码、路径注册、播放会话等业务能力留待 M0 实现。
+
+## 技术栈
+
+| 层 | 选择 | 当前版本 |
+| --- | --- | --- |
+| 后端 | Go + chi + oapi-codegen | Go 1.27.5 / chi 5.5.0 |
+| 契约 | OpenAPI 3.1 | — |
+| 前端 | React + TypeScript + Vite | React 19.3 / TS 5.9 / Vite 8.4 |
+| 状态 | TanStack Query + Zustand | 5.x |
+| 样式 | Tailwind CSS | 4.3 |
+| 生成客户端 | Orval | 8.52 |
+| 测试 | Go testing / Vitest / Playwright | Vitest 5.1 / Playwright 1.66 |
+| 任务运行 | Task | 3.55 |
+| 媒体工具 | FFmpeg / ffprobe（外置） | 自动发现，示例环境 9.1 |
+
+## 目录
+
+```text
+.
+├── api/openapi.yaml          # 契约唯一来源
+├── api/oapi-codegen.yaml     # Go 代码生成配置
+├── cmd/csviewer/             # 进程入口
+├── internal/
+│   ├── api/                  # 路由、中间件、strict handler、生成的 Go 代码
+│   ├── config/               # flag > env > TOML > 默认值
+│   ├── platform/             # FFmpeg 发现、打开浏览器
+│   ├── session/              # 内存会话与 CSRF
+│   └── webui/                # go:embed 前端产物与 SPA fallback
+├── web/                      # React 应用、Orval 配置、Playwright
+├── scripts/smoke.sh          # 启动二进制并校验 HTTP/UI
+├── Taskfile.yml
+└── docs/ARCHITECTURE.md
+```
+
+## 前置条件
+
+- Windows / macOS / Linux
+- [Scoop](https://scoop.sh/)（Windows 推荐）
+- Git
+- FFmpeg 与 ffprobe（可选，缺失时服务仍可启动）
+- 网络可访问 Go module proxy、npm registry、Playwright 下载源
+
+### 安装工具链（Windows）
+
+```powershell
+scoop install go task golangci-lint pnpm
+```
+
+Node.js 26 与 npm 已在本机可用；pnpm 由 Scoop 安装。macOS/Linux 可用对应包管理器安装同版本工具。
+
+### 安装依赖
+
+```bash
+pnpm -C web install
+pnpm -C web exec playwright install chromium
+```
+
+## 快速开始
+
+开发模式（两个进程，Vite 代理 `/v1` 到 8787）：
+
+```bash
+task dev
+```
+
+- 前端：http://localhost:5173
+- 后端：http://127.0.0.1:8787
+
+生产模式（单二进制 + 内嵌 UI）：
+
+```bash
+task build
+./dist/csviewer serve --open
+```
+
+Windows：
+
+```powershell
+task build
+.\dist\csviewer.exe serve --open
+```
+
+默认监听 `127.0.0.1:8787`，仅本机可访问。
+
+## Task 命令
+
+| 命令 | 说明 |
+| --- | --- |
+| `task dev` | 并行启动 Go 后端与 Vite |
+| `task gen` | 从 OpenAPI 生成 Go strict server 与 TS 客户端 |
+| `task fmt` | gofmt + Prettier |
+| `task lint` | gofmt 检查、go vet、golangci-lint、ESLint、Prettier、tsc |
+| `task test` | Go 单测 + Vitest |
+| `task build` | 构建前端、同步 embed 目录、编译 `dist/csviewer(.exe)` |
+| `task smoke` | 启动二进制，校验 health、session、capabilities、内嵌 UI 后退出 |
+| `task e2e` | Playwright 打开页面并断言标题、能力区、无 console error |
+| `task ci` | 依次执行 gen、lint、test、build、smoke、e2e |
+
+## 配置
+
+优先级：CLI flag > 环境变量 > TOML > 默认值。
+
+| Flag | 环境变量 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `--host` | `CSVIEWER_HOST` | `127.0.0.1` | 监听地址 |
+| `--port` | `CSVIEWER_PORT` | `8787` | `0` 自动选择空闲端口 |
+| `--open` | `CSVIEWER_OPEN` | `false` | 启动后打开浏览器 |
+| `--cache-dir` | `CSVIEWER_CACHE_DIR` | 系统缓存目录 | 缓存根目录 |
+| `--log-level` | `CSVIEWER_LOG_LEVEL` | `info` | `debug/info/warn/error` |
+| `--ffmpeg` | `FFMPEG_PATH` | 自动发现 | ffmpeg 路径 |
+| `--ffprobe` | `FFPROBE_PATH` | 自动发现 | ffprobe 路径 |
+| `--token` | `CSVIEWER_TOKEN` | 随机生成 | 非浏览器客户端 Bearer token |
+| `--config` | `CSVIEWER_CONFIG` | `config.toml`（存在时） | TOML 配置 |
+
+复制 [config.example.toml](config.example.toml) 为 `config.toml` 可按文件配置。`config.toml` 已被忽略，不会提交。
+
+## API
+
+| Method | Path | 说明 |
+| --- | --- | --- |
+| GET | `/healthz` | 健康状态、版本、FFmpeg 可用性 |
+| GET | `/v1/session` | 创建会话，设置 HttpOnly Cookie，返回 CSRF token |
+| GET | `/v1/capabilities` | 版本、Go 版本、FFmpeg 信息、features、limits |
+
+浏览器流程：先请求 `/v1/session`，后续 `/v1/*` 请求自动携带 Cookie；写请求需附加 `X-CSRF-Token`。非浏览器客户端可使用 `Authorization: Bearer <token>`，token 在启动时通过 stdout 握手 JSON 输出：
+
+```json
+{"port":8787,"token":"...","version":"0.1.0"}
+```
+
+日志写入 stderr，stdout 只用于该握手信息，便于未来 Tauri sidecar 读取。
+
+## 验证
+
+```bash
+task ci
+```
+
+该命令等价于：
+
+```bash
+task gen
+git diff --exit-code
+task lint
+task test
+task build
+task smoke
+task e2e
+```
+
+## 安全边界
+
+- 默认只监听 `127.0.0.1`
+- 校验 `Host`，拒绝未知主机，降低 DNS rebinding 风险
+- 浏览器使用 `HttpOnly; SameSite=Strict` 会话 Cookie + CSRF 双提交
+- 全局安全响应头（CSP、nosniff、no-referrer、X-Frame-Options）
+- 当前没有文件访问端点；路径白名单、上传限制等随 M0 业务端点一起实现
+
+## 说明
+
+- Go module 路径暂用 `contact-sheet-viewer`，配置远程仓库后可统一替换。
+- `internal/webui/dist` 只提交 `.gitkeep`；`task build` 会把 `web/dist` 同步进去再编译。
+- 当前 CI 在 Linux 上跑完整验证；Windows/macOS 开发使用同一组 Task 命令。

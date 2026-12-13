@@ -1,0 +1,140 @@
+openapi: 3.1.0
+info:
+  title: Contact Sheet Viewer API
+  version: 0.1.0
+  description: Local-first API for the Contact Sheet Viewer core.
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Liveness and media tool status
+      security: []
+      responses:
+        "200":
+          description: Service is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /v1/capabilities:
+    get:
+      operationId: getCapabilities
+      summary: Server capabilities and limits
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Capabilities supported by this build.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Capabilities"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/session:
+    get:
+      operationId: getSession
+      summary: Create a browser session
+      description: Sets an HttpOnly `csviewer_session` cookie and returns a CSRF token for mutating requests.
+      security: []
+      responses:
+        "200":
+          description: Session created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: csviewer_session
+    bearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    Unauthorized:
+      description: A valid session or bearer token is required.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, version, ffmpegAvailable]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+        ffmpegAvailable:
+          type: boolean
+    FFmpegInfo:
+      type: object
+      additionalProperties: false
+      required: [available, version]
+      properties:
+        available:
+          type: boolean
+        version:
+          type: string
+    Limits:
+      type: object
+      additionalProperties: false
+      required: [maxTiles, maxUploadBytes]
+      properties:
+        maxTiles:
+          type: integer
+          format: int32
+        maxUploadBytes:
+          type: integer
+          format: int64
+    Capabilities:
+      type: object
+      additionalProperties: false
+      required: [serverVersion, goVersion, ffmpeg, features, limits]
+      properties:
+        serverVersion:
+          type: string
+        goVersion:
+          type: string
+        ffmpeg:
+          $ref: "#/components/schemas/FFmpegInfo"
+        features:
+          type: array
+          items:
+            type: string
+        limits:
+          $ref: "#/components/schemas/Limits"
+    Session:
+      type: object
+      additionalProperties: false
+      required: [csrfToken, expiresAt, version]
+      properties:
+        csrfToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        version:
+          type: string
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string

@@ -1,0 +1,10 @@
+# Example configuration. Copy to config.toml or pass --config.
+host = "127.0.0.1"
+port = 8787
+open = false
+log_level = "info"
+
+# cache_dir = "C:/Users/you/AppData/Local/contact-sheet-viewer"
+# ffmpeg = "C:/tools/ffmpeg/bin/ffmpeg.exe"
+# ffprobe = "C:/tools/ffmpeg/bin/ffprobe.exe"
+# token = "fixed-token-for-non-browser-clients"

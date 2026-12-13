@@ -1,0 +1,112 @@
+version: '3'
+
+vars:
+  BIN: dist/csviewer{{if eq OS "windows"}}.exe{{end}}
+  VERSION: 0.1.0
+
+tasks:
+  default:
+    cmds:
+      - task --list
+    sh: bash
+
+  dev:
+    desc: Run the backend and Vite dev server together
+    cmds:
+      - task --parallel dev:backend dev:web
+    sh: bash
+
+  dev:backend:
+    desc: Run the Go API on port 8787
+    cmds:
+      - go run ./cmd/csviewer serve --open=false
+    sh: bash
+
+  dev:web:
+    desc: Run the Vite dev server on port 5173
+    dir: web
+    cmds:
+      - pnpm dev
+    sh: bash
+
+  gen:
+    desc: Generate Go server and TypeScript client from OpenAPI
+    cmds:
+      - go tool oapi-codegen -config api/oapi-codegen.yaml api/openapi.yaml
+      - pnpm -C web gen:api
+    sh: bash
+
+  fmt:
+    desc: Format Go and frontend sources
+    cmds:
+      - gofmt -w .
+      - pnpm -C web format
+    sh: bash
+
+  lint:
+    desc: Check formatting, Go lint, ESLint, Prettier, and TypeScript
+    cmds:
+      - test -z "$(gofmt -l .)"
+      - go vet ./...
+      - golangci-lint run ./...
+      - pnpm -C web lint
+    sh: bash
+
+  test:
+    desc: Run Go and frontend unit tests
+    cmds:
+      - go test ./...
+      - pnpm -C web test
+    sh: bash
+
+  web:build:
+    desc: Build the Vite production bundle
+    dir: web
+    cmds:
+      - pnpm build
+    sh: bash
+
+  sync:ui:
+    desc: Copy the web build into the Go embed directory
+    deps: [web:build]
+    cmds:
+      - rm -rf internal/webui/dist
+      - mkdir -p internal/webui/dist
+      - cp -r web/dist/. internal/webui/dist/
+      - touch internal/webui/dist/.gitkeep
+    sh: bash
+
+  build:
+    desc: Build the single backend binary with the embedded UI
+    deps: [sync:ui]
+    cmds:
+      - mkdir -p dist
+      - go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o {{.BIN}} ./cmd/csviewer
+    sh: bash
+
+  smoke:
+    desc: Start the binary and verify health, session, capabilities, and UI
+    deps: [build]
+    cmds:
+      - bash scripts/smoke.sh
+    sh: bash
+
+  e2e:
+    desc: Run the Playwright browser smoke test
+    deps: [build]
+    dir: web
+    cmds:
+      - pnpm exec playwright test
+    sh: bash
+
+  ci:
+    desc: Run the full local verification chain
+    cmds:
+      - task gen
+      - git diff --exit-code
+      - task lint
+      - task test
+      - task build
+      - task smoke
+      - task e2e
+    sh: bash
