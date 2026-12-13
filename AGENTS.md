@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Contact Sheet Viewer 是可运行的本地单用户审片工具，当前版本见根目录 `VERSION`（现为 1.0.0），已完成 M0–M3：health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform/interval/scene/keyframe 四种采样、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格、密度/列数控制、悬停预览、逐帧与快捷键、单页/多页导出、HDR tonemap/alpha 提示、`probe`/`sheet`/`cache clear` CLI、Tauri sidecar/原生文件对话框/单实例/NSIS 打包、Kotlin WebView Android 壳（内置 Go 后端与 LGPL FFmpeg）。自动更新、Docker 与服务端模式尚未实现，详见 `docs/ARCHITECTURE.md` §16.1。
+Contact Sheet Viewer 是可运行的本地单用户审片工具，当前版本见根目录 `VERSION`（现为 2.0.0），已完成 M0–M3：health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform/interval/scene/keyframe 四种采样、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格、密度/列数控制、悬停预览、逐帧与快捷键、单页/多页导出、HDR tonemap/alpha 提示、`probe`/`sheet`/`cache clear` CLI、Tauri sidecar/原生文件对话框/单实例/NSIS 打包、Kotlin WebView Android 壳（内置 Go 后端与 LGPL FFmpeg）。自动更新、Docker 与服务端模式尚未实现，详见 `docs/ARCHITECTURE.md` §16.1。
 
 - 架构与边界：`docs/ARCHITECTURE.md`（as-built 基线，未实现项见 §16.1）
 - 安装、配置与命令：`README.md`

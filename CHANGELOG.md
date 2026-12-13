@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-14
+
+### Added
+
+- Maintain CHANGELOG during version bumps
+- Add WebView shell with bundled backend and FFmpeg
+- Apply viewfinder logo across web, Android, and desktop
+
+### Fixed
+
+- Probe hardware encoders before transcoding
+- Keep contact sheet scrolling inside the sheet
+
 ## [1.0.0] - 2026-12-13
 
 ### Added
