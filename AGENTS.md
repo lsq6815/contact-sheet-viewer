@@ -54,7 +54,7 @@ internal/uploads/     浏览器上传流式落盘、文件名清洗与清理
 internal/version/     semver、版本文件/CHANGELOG 同步、Git 发布
 internal/webui/       go:embed 前端产物与 SPA fallback
 web/                  React 应用、Orval 配置、Playwright（e2e/）
-.github/workflows/    ci.yml（Linux task ci）与 release.yml（tag 发布）
+.github/workflows/    ci.yml（Linux task ci、Windows desktop:ci、Linux android:test）与 release.yml（tag 发布）
 config.example.toml   TOML 配置示例
 Taskfile.yml          任务入口（dev/gen/lint/test/build/ci/desktop:*）
 go.mod / go.sum       Go 模块与依赖锁定
@@ -138,14 +138,14 @@ scripts/with-rust.sh  定位 cargo，兼容 Scoop rustup
 - FFmpeg 的 `ffbuild/library.mak` 必须通过 `scripts/android/ffmpeg-library-rsp.patch` 使用 `$(file ...)` 响应文件归档，避免 Windows 命令行长度限制；构架脚本会自动应用该补丁。
 - 后端通过 `serve --port 0 --open=false --exit-on-stdin-close` 启动，父进程退出时 stdin 关闭并触发优雅关闭；stdout 只用于握手 JSON。
 - Android 默认只监听 `127.0.0.1`，不放开 LAN、不加明文全局放行；`network_security_config` 只允许回环明文。
-- 构建用 `task android:build`，验证用 `task android:verify`（真实设备 + ADB）；不得用模拟器或伪造截图代替。发布用 `task android:apk`：APK 的 `versionName`/`versionCode` 由根目录 `VERSION` 推导，release 签名从 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 读取，打包脚本会用 `apksigner verify` 拒绝未签名产物；keystore 不提交（`.gitignore` 已忽略 `*.jks`/`*.keystore`）。
+- 构建用 `task android:build`，验证用 `task android:verify`（真实设备 + ADB）；不得用模拟器或伪造截图代替。CI 只运行 `task android:test`，真机验证保留为本地/发布前门禁。发布用 `task android:apk`：APK 的 `versionName`/`versionCode` 由根目录 `VERSION` 推导，release 签名从 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 读取，打包脚本会用 `apksigner verify` 拒绝未签名产物；keystore 不提交（`.gitignore` 已忽略 `*.jks`/`*.keystore`）。
 
 ### 版本
 
 - 根目录 `VERSION` 是权威版本源；`Taskfile.yml`、`web/package.json`、`api/openapi.yaml` 的版本必须与它一致。
 - 发布使用 `task bump-version -- patch|minor|major|auto|X.Y.Z`：更新版本、按 Conventional Commits 写入 `CHANGELOG.md` 新小节、运行 `task gen`、创建提交与注解 tag，不 push 远程。提交/打 tag 前要求工作树干净且已配置 `git user.name` / `user.email`。
 - 预演与拆分：`--dry-run` 只展示变更；`--no-git` 更新文件并生成客户端，但不提交、不打 tag。
-- 推送 `v*` tag 会触发 `.github/workflows/release.yml`：校验 tag 与 `VERSION`、运行 `task ci`、构建 CLI 多平台压缩包、（存在 `desktop/` 时）Windows NSIS 安装包与（tag 含 `scripts/android/package-apk.sh` 时）在 Linux runner 交叉编译的签名 release APK，并创建 GitHub Release。APK 签名的 4 个 secret 为 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，缺失时 `build-android` job 失败。已有 tag 用 `gh workflow run release.yml -f tag=vX.Y.Z` 补发；旧 tag 可加 `-f run_tests=false` 只构建产物。
+- 推送 `v*` tag 会触发 `.github/workflows/release.yml`：校验 tag 与 `VERSION`、运行 `task ci`、构建 CLI 多平台压缩包、（存在 `desktop/` 时）先运行 `task desktop:test` 再构建 Windows NSIS 安装包与（tag 含 `scripts/android/package-apk.sh` 时）在 Linux runner 交叉编译的签名 release APK，并创建 GitHub Release。APK 签名的 4 个 secret 为 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，缺失时 `build-android` job 失败。已有 tag 用 `gh workflow run release.yml -f tag=vX.Y.Z` 补发；旧 tag 可加 `-f run_tests=false` 只构建产物。
 - `auto` 按 Conventional Commits 推导：`feat` → minor，`fix`/`perf` → patch，`!` 或 `BREAKING CHANGE` → major，其余类型不升级；扫描最近 `v*` tag，没有 tag 时从最后一次修改 `VERSION` 的提交开始。
 - `CHANGELOG.md` 采用 Keep a Changelog 格式；新小节从最近 `v*` tag 之后的提交生成，`chore`/`docs`/`test`/`style`/`build`/`ci` 不写入，breaking change 标记 `**BREAKING**`。
 - 不要只手工修改其中一处版本；`task version:check` 会在 lint 中校验版本声明与 CHANGELOG 最新小节的一致性（CHANGELOG 不存在时跳过，兼容旧 tag 补发）。
@@ -154,7 +154,7 @@ scripts/with-rust.sh  定位 cargo，兼容 Scoop rustup
 
 - 行为变化必须补测试：后端优先 Go `httptest`，前端优先 Vitest + Testing Library，跨层流程加 Playwright。
 - 不得删除测试、跳过检查或降低阈值来让命令通过。
-- 提交前运行 `task ci`；桌面改动额外运行 `task desktop:ci`，Android 改动额外运行 `task android:test` 与 `task android:verify`。CI 在 Linux 上执行 `task ci`，桌面壳在 Windows 上通过 `task desktop:ci` 或 release workflow 验证；Android 构建在 Windows 上验证。
+- 提交前运行 `task ci`；桌面改动额外运行 `task desktop:ci`，Android 改动额外运行 `task android:test` 与 `task android:verify`。CI 并行执行 `task ci`（Linux）、`task desktop:ci`（Windows）与 `task android:test`（Linux）；`android:verify` 依赖真实设备，仅在本地执行。
 - 格式化以 `task fmt` 为准；Go 使用 gofmt，前端使用 Prettier。
 
 ### 范围

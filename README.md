@@ -274,7 +274,7 @@ Task 会先解析自己的参数，传给 bump 工具的 flag 必须放在 `--` 
 1. 校验 tag 与 `VERSION` 一致。
 2. 在 Linux runner 上运行完整 `task ci`。
 3. 交叉编译 Linux/macOS/Windows × amd64/arm64 的 CLI 压缩包。
-4. 若 tag 包含桌面壳（`desktop/src-tauri`），在 Windows runner 构建 NSIS 安装包。
+4. 若 tag 包含桌面壳（`desktop/src-tauri`），在 Windows runner 先运行 `task desktop:test`，再构建 NSIS 安装包。
 5. 若 tag 包含 Android 打包脚本（`scripts/android/package-apk.sh`），在 Linux runner 用 NDK 交叉编译 Go 后端与 LGPL FFmpeg，构建 `arm64-v8a`、正式签名的 release APK。
 6. 生成 `SHA256SUMS`，创建或更新对应 tag 的 GitHub Release。
 
@@ -402,6 +402,8 @@ task android:ci
 
 它运行 Kotlin 单测与真机端到端验证。真机门要求 ADB 设备在线，验证内容见上文「Android 壳」。
 
+CI（`.github/workflows/ci.yml`）并行执行三个门禁：`verify`（Linux，`task ci`）、`desktop`（Windows，`task desktop:ci`）与 `android-test`（Linux，`task android:test`）。`android:ci` 中的 `android:verify` 依赖 ADB 与真实设备，不在托管 runner 上执行，仍是本地/发布前的人工门禁。
+
 ## 安全边界
 
 - 默认只监听 `127.0.0.1`
@@ -416,7 +418,7 @@ task android:ci
 
 - Go module 路径暂用 `contact-sheet-viewer`，配置远程仓库后可统一替换。
 - `internal/webui/dist` 只提交 `.gitkeep`；`task build` 会把 `web/dist` 同步进去再编译。
-- 当前 CI 在 Linux 上跑完整验证；Windows/macOS 开发使用同一组 Task 命令。桌面构建只在 Windows 上验证。
+- 当前 CI 在 Linux 上跑完整验证与 Android 单测，并在 Windows 上跑桌面门禁；真机 Android 验证保持本地执行。Windows/macOS 开发使用同一组 Task 命令。
 
 ## License
 
