@@ -10,7 +10,7 @@ function generateFixture(args: string[], path: string) {
 
 async function openMedia(page: Page, path: string) {
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await page.getByLabel('本地媒体路径').fill(path);
   await page.getByRole('button', { name: '打开', exact: true }).click();
 }
@@ -137,7 +137,7 @@ test('uploads a file chosen from the system dialog', async ({ page }, testInfo) 
   });
 
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
 
   await page.getByTestId('file-input').setInputFiles(fixture);
 
@@ -175,7 +175,7 @@ test('uploads a file dropped onto the page', async ({ page }, testInfo) => {
   });
 
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
 
   const base64 = readFileSync(fixture).toString('base64');
   const dataTransfer = await page.evaluateHandle((data) => {

@@ -29,6 +29,7 @@ scoop install go task golangci-lint pnpm
 ```text
 api/                  OpenAPI 契约与 oapi-codegen 配置
 cmd/csviewer/         进程入口（serve / version / help）
+cmd/bumpversion/      版本升级工具（更新版本、生成客户端、commit、tag）
 internal/api/         路由、中间件、strict handler
 internal/api/gen/     生成的 Go API 代码（禁止手改）
 internal/cache/       内容寻址拼图与 remux 媒体缓存
@@ -43,6 +44,7 @@ internal/sources/     路径校验、指纹、LRU Source 注册表
 internal/uploads/     浏览器上传流式落盘、文件名清洗与清理
 internal/webui/       go:embed 前端产物与 SPA fallback
 web/                  React 应用、Orval 配置、Playwright
+VERSION               权威版本号
 scripts/smoke.sh      二进制 HTTP/UI 冒烟
 ```
 
@@ -52,6 +54,8 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 | --- | --- |
 | `task dev` | 并行启动 Go 后端（8787）与 Vite（5173） |
 | `task gen` | 从 OpenAPI 生成 Go strict server 与 TS 客户端 |
+| `task bump-version -- patch` | 升级版本、生成客户端、提交并打 `vX.Y.Z` tag |
+| `task version:check` | 校验四处版本号一致（lint 已包含） |
 | `task fmt` | gofmt + Prettier |
 | `task lint` | gofmt 检查、go vet、golangci-lint、ESLint、Prettier、tsc |
 | `task test` | Go 单测 + Vitest |
@@ -84,6 +88,12 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 - 样式使用 Tailwind CSS；保持深色、紧凑的审片工具风格。
 - 拼图参数、悬停/导出与逐帧/快捷键逻辑放在 `web/src/lib/contact-sheet` 与 `web/src/features/*` 的纯函数或 hook 中，并用 Vitest 覆盖。
 - 页面不得产生 console error；Playwright 冒烟会检查。
+
+### 版本
+
+- 根目录 `VERSION` 是权威版本源；`Taskfile.yml`、`web/package.json`、`api/openapi.yaml` 的版本必须与它一致。
+- 发布使用 `task bump-version -- patch|minor|major|X.Y.Z`：更新版本、运行 `task gen`、创建提交与注解 tag，不 push 远程。
+- 不要只手工修改其中一处版本；`task version:check` 会在 lint 中校验一致性。
 
 ### 测试与质量
 

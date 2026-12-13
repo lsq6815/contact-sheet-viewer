@@ -12,7 +12,7 @@ test('renders the app shell and server capabilities', async ({ page }) => {
 
   await expect(page.getByRole('heading', { name: 'Contact Sheet Viewer' })).toBeVisible();
   await expect(page.getByTestId('contact-sheet')).toBeVisible();
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await expect(page.getByTestId('ffmpeg-status')).toBeVisible();
   await expect(page.getByText('12 格 · 均匀')).toBeVisible();
 

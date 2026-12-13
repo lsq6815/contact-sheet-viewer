@@ -44,7 +44,7 @@ test('opens an MP4, renders 12 tiles in time, plays, and seeks from a tile', asy
   });
 
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
 
   const started = Date.now();
   await page.getByLabel('本地媒体路径').fill(fixture);

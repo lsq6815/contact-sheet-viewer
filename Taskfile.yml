@@ -36,6 +36,18 @@ tasks:
       - pnpm -C web gen:api
     sh: bash
 
+  bump-version:
+    desc: Bump version, regenerate API clients, commit, and tag (task bump-version -- patch|minor|major|X.Y.Z)
+    cmds:
+      - go run ./cmd/bumpversion {{.CLI_ARGS}}
+    sh: bash
+
+  version:check:
+    desc: Verify VERSION, Taskfile, package.json, and OpenAPI versions agree
+    cmds:
+      - go run ./cmd/bumpversion --check
+    sh: bash
+
   fmt:
     desc: Format Go and frontend sources
     cmds:
@@ -47,6 +59,7 @@ tasks:
     desc: Check formatting, Go lint, ESLint, Prettier, and TypeScript
     cmds:
       - test -z "$(gofmt -l .)"
+      - go run ./cmd/bumpversion --check
       - go vet ./...
       - golangci-lint run ./...
       - pnpm -C web lint

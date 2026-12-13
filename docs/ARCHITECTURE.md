@@ -300,7 +300,7 @@ contact-sheet-viewer/
 端口默认 `8787`；被占用时给出明确错误，`--port 0` 自动选择空闲端口。Sidecar 模式通过 stdout 输出一行 JSON 握手信息：
 
 ```json
-{"port":54321,"token":"...","version":"0.1.0"}
+{"port":54321,"token":"...","version":"x.y.z"}
 ```
 
 ### 6.4 Source 注册与指纹

@@ -44,6 +44,7 @@ Tauri 桌面壳、CLI 与可选服务端模式属于 M3 后续里程碑。
 ├── api/openapi.yaml          # 契约唯一来源
 ├── api/oapi-codegen.yaml     # Go 代码生成配置
 ├── cmd/csviewer/             # 进程入口
+├── cmd/bumpversion/          # 版本升级工具
 ├── internal/
 │   ├── api/                  # 路由、中间件、strict handler、生成的 Go 代码
 │   ├── cache/                # 内容寻址拼图与 remux 媒体缓存
@@ -56,10 +57,12 @@ Tauri 桌面壳、CLI 与可选服务端模式属于 M3 后续里程碑。
 │   ├── sheet/                # uniform 采样、抽帧、JPEG 拼图与分页
 │   ├── sources/              # 路径校验、指纹、LRU Source 注册表
 │   ├── uploads/              # 浏览器上传流式落盘与清理
+│   ├── version/              # semver、版本文件同步与 Git 发布
 │   └── webui/                # go:embed 前端产物与 SPA fallback
 ├── web/                      # React 应用、Orval 配置、Playwright
 ├── scripts/smoke.sh          # 启动二进制并校验 HTTP/UI
 ├── Taskfile.yml
+├── VERSION                   # 权威版本号
 └── docs/ARCHITECTURE.md
 ```
 
@@ -119,6 +122,8 @@ task build
 | --- | --- |
 | `task dev` | 并行启动 Go 后端与 Vite |
 | `task gen` | 从 OpenAPI 生成 Go strict server 与 TS 客户端 |
+| `task bump-version -- patch` | 升级版本、生成客户端、提交并打 `vX.Y.Z` tag（支持 `minor`/`major`/`X.Y.Z`） |
+| `task version:check` | 校验 `VERSION`、Taskfile、package.json、OpenAPI 的版本一致（lint 已包含） |
 | `task fmt` | gofmt + Prettier |
 | `task lint` | gofmt 检查、go vet、golangci-lint、ESLint、Prettier、tsc |
 | `task test` | Go 单测 + Vitest |
@@ -126,6 +131,26 @@ task build
 | `task smoke` | 启动二进制，校验 health、session、capabilities、内嵌 UI 后退出 |
 | `task e2e` | Playwright 打开本地 MP4，断言 12 格拼图、播放与点击 seek |
 | `task ci` | 依次执行 gen、lint、test、build、smoke、e2e |
+
+## 版本管理
+
+根目录 `VERSION` 是权威版本源。发布新版本：
+
+```bash
+task bump-version -- patch    # 也可用 minor / major / 1.2.3
+```
+
+该命令会：
+
+1. 同步 `VERSION`、`Taskfile.yml`、`web/package.json`、`api/openapi.yaml`。
+2. 运行 `task gen`，更新生成的 Go 与 TypeScript 客户端。
+3. 创建 `chore: bump version to X.Y.Z` 提交和注解 tag `vX.Y.Z`。
+
+执行前要求工作树干净，并且已配置 `git user.name` / `user.email`。命令不会 push 远程，需要时再执行 `git push --follow-tags`。
+
+- `task bump-version -- patch --dry-run`：只展示将修改的文件和目标版本。
+- `task bump-version -- patch --no-git`：只更新文件并生成代码，不提交、不打 tag。
+- `task version:check`：只校验版本一致性；`task lint` 与 CI 会自动执行。
 
 ## 配置
 
@@ -177,7 +202,7 @@ task build
 浏览器流程：先请求 `/v1/session`，后续 `/v1/*` 请求自动携带 Cookie；写请求需附加 `X-CSRF-Token`。非浏览器客户端可使用 `Authorization: Bearer <token>`，token 在启动时通过 stdout 握手 JSON 输出：
 
 ```json
-{"port":8787,"token":"...","version":"0.1.0"}
+{"port":8787,"token":"...","version":"x.y.z"}
 ```
 
 日志写入 stderr，stdout 只用于该握手信息，便于未来 Tauri sidecar 读取。

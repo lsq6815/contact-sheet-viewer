@@ -143,6 +143,7 @@ test('renders the app shell and server capabilities', async () => {
   await waitFor(() => {
     expect(screen.getByTestId('server-version')).toHaveTextContent('0.1.0');
   });
+  expect(screen.getByTestId('app-version')).toHaveTextContent('0.1.0');
   expect(screen.getByTestId('ffmpeg-status')).toHaveTextContent('ffmpeg version test');
 });
 

@@ -529,7 +529,10 @@ export function App() {
           <Film className="h-6 w-6 text-emerald-400" aria-hidden="true" />
           <div>
             <h1 className="text-lg font-semibold tracking-tight">Contact Sheet Viewer</h1>
-            <p className="text-xs text-zinc-500">Local-first contact sheets · 0.1.0</p>
+            <p className="text-xs text-zinc-500">
+              Local-first contact sheets ·{' '}
+              <span data-testid="app-version">{capabilitiesBody?.serverVersion ?? 'dev'}</span>
+            </p>
           </div>
         </div>
         <span className="rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-400">

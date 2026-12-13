@@ -78,7 +78,7 @@ test('switches sampling strategies', async ({ page }, testInfo) => {
 
   const consoleErrors = collectConsoleErrors(page);
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await openMedia(page, fixture);
 
   const tiles = page.getByTestId('tile');
@@ -116,7 +116,7 @@ test('dismisses the no-scene-changes error', async ({ page }, testInfo) => {
   );
 
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await openMedia(page, fixture);
   await expect(page.getByTestId('tile')).toHaveCount(12, { timeout: 15_000 });
 
@@ -136,7 +136,7 @@ test('changes density and column count', async ({ page }, testInfo) => {
 
   const consoleErrors = collectConsoleErrors(page);
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await openMedia(page, fixture);
 
   const tiles = page.getByTestId('tile');
@@ -164,7 +164,7 @@ test('shows an enlarged preview with the tile timecode on hover', async ({ page 
 
   const consoleErrors = collectConsoleErrors(page);
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await openMedia(page, fixture);
 
   const tiles = page.getByTestId('tile');
@@ -185,7 +185,7 @@ test('steps frames and responds to keyboard shortcuts', async ({ page }, testInf
 
   const consoleErrors = collectConsoleErrors(page);
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await openMedia(page, fixture);
 
   const player = page.getByTestId('player');
@@ -244,7 +244,7 @@ test('exports a single-page sheet as JPEG', async ({ page }, testInfo) => {
   generateFixture(videoFixtureArgs(), fixture);
 
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await openMedia(page, fixture);
   await expect(page.getByTestId('tile')).toHaveCount(12, { timeout: 15_000 });
 
@@ -284,7 +284,7 @@ test('labels HDR sources', async ({ page }, testInfo) => {
 
   const consoleErrors = collectConsoleErrors(page);
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await openMedia(page, fixture);
 
   await expect(page.getByTestId('hdr-badge')).toBeVisible({ timeout: 15_000 });
@@ -326,7 +326,7 @@ test('labels alpha sources', async ({ page }, testInfo) => {
 
   const consoleErrors = collectConsoleErrors(page);
   await page.goto('/');
-  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await expect(page.getByTestId('server-version')).toHaveText(/^\d+\.\d+\.\d+$/);
   await openMedia(page, fixture);
 
   await expect(page.getByTestId('alpha-badge')).toBeVisible({ timeout: 15_000 });
