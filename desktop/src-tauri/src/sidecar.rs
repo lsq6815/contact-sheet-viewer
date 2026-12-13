@@ -98,14 +98,18 @@ fn spawn() -> Result<(Child, Handshake), String> {
         }
     };
 
+    let handshake = parse_handshake(&line)?;
+
+    Ok((child, handshake))
+}
+
+fn parse_handshake(line: &str) -> Result<Handshake, String> {
     let handshake: Handshake = serde_json::from_str(line.trim())
         .map_err(|error| format!("parse sidecar handshake {line:?}: {error}"))?;
     if handshake.port == 0 {
-        stop_child(child);
         return Err("sidecar reported port 0".to_string());
     }
-
-    Ok((child, handshake))
+    Ok(handshake)
 }
 
 fn sidecar_path() -> Result<PathBuf, String> {
@@ -251,4 +255,37 @@ fn http_get(port: u16, path: &str) -> Result<(String, String), String> {
         .unwrap_or_default();
 
     Ok((status, body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_a_sidecar_handshake() {
+        let handshake =
+            parse_handshake(r#"{"port":54321,"token":"secret-token","version":"0.2.0"}"#)
+                .expect("valid handshake");
+
+        assert_eq!(handshake.port, 54321);
+        assert_eq!(handshake.token, "secret-token");
+        assert_eq!(handshake.version, "0.2.0");
+    }
+
+    #[test]
+    fn ignores_surrounding_whitespace() {
+        let handshake =
+            parse_handshake("  {\"port\":8787,\"token\":\"t\",\"version\":\"dev\"}\r\n")
+                .expect("valid handshake");
+
+        assert_eq!(handshake.port, 8787);
+        assert_eq!(handshake.version, "dev");
+    }
+
+    #[test]
+    fn rejects_malformed_handshakes() {
+        assert!(parse_handshake("not-json").is_err());
+        assert!(parse_handshake(r#"{"port":0,"token":"t","version":"dev"}"#).is_err());
+        assert!(parse_handshake(r#"{"token":"t","version":"dev"}"#).is_err());
+    }
 }
