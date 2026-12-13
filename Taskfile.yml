@@ -156,6 +156,7 @@ tasks:
 
   desktop:test:
     desc: Run Rust unit tests for the desktop shell
+    deps: [desktop:sidecar]
     dir: desktop/src-tauri
     cmds:
       - bash "{{.TASKFILE_DIR}}/scripts/with-rust.sh" cargo test
