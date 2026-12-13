@@ -37,7 +37,7 @@ tasks:
     sh: bash
 
   bump-version:
-    desc: Bump version, regenerate API clients, commit, and tag (task bump-version -- patch|minor|major|X.Y.Z)
+    desc: Bump version, regenerate API clients, commit, and tag (task bump-version -- patch|minor|major|auto|X.Y.Z)
     cmds:
       - go run ./cmd/bumpversion {{.CLI_ARGS}}
     sh: bash

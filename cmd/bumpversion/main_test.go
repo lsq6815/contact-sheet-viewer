@@ -14,6 +14,7 @@ func TestParseArgs(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "part only", args: []string{"patch"}, want: options{part: "patch"}},
+		{name: "auto", args: []string{"auto"}, want: options{part: "auto"}},
 		{name: "flag after part", args: []string{"patch", "--dry-run"}, want: options{part: "patch", dryRun: true}},
 		{name: "flag before part", args: []string{"--no-git", "minor"}, want: options{part: "minor", noGit: true}},
 		{name: "check", args: []string{"--check"}, want: options{check: true}},
@@ -64,7 +65,7 @@ func TestResolveNext(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.arg, func(t *testing.T) {
-			got, err := resolveNext(current, tt.arg)
+			got, detail, err := resolveNext("", current, tt.arg)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("resolveNext(%q) error = nil, want error", tt.arg)
@@ -76,6 +77,9 @@ func TestResolveNext(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("resolveNext(%q) = %v, want %v", tt.arg, got, tt.want)
+			}
+			if detail != "" {
+				t.Errorf("resolveNext(%q) detail = %q, want empty", tt.arg, detail)
 			}
 		})
 	}

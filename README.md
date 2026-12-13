@@ -122,7 +122,8 @@ task build
 | --- | --- |
 | `task dev` | 并行启动 Go 后端与 Vite |
 | `task gen` | 从 OpenAPI 生成 Go strict server 与 TS 客户端 |
-| `task bump-version -- patch` | 升级版本、生成客户端、提交并打 `vX.Y.Z` tag（支持 `minor`/`major`/`X.Y.Z`） |
+| `task bump-version -- auto` | 按 Conventional Commits 推导版本，并完成升级、生成客户端、commit、tag |
+| `task bump-version -- patch` | 显式升级 `patch`/`minor`/`major` 或指定 `X.Y.Z` |
 | `task version:check` | 校验 `VERSION`、Taskfile、package.json、OpenAPI 的版本一致（lint 已包含） |
 | `task fmt` | gofmt + Prettier |
 | `task lint` | gofmt 检查、go vet、golangci-lint、ESLint、Prettier、tsc |
@@ -138,7 +139,20 @@ task build
 
 ```bash
 task bump-version -- patch    # 也可用 minor / major / 1.2.3
+task bump-version -- auto     # 根据 Conventional Commits 自动选择
 ```
+
+`auto` 的推导规则：
+
+| 提交 | 版本变化 |
+| --- | --- |
+| `feat:` | minor |
+| `fix:` / `perf:` | patch |
+| `!`，如 `feat!:` | major |
+| `BREAKING CHANGE:` / `BREAKING-CHANGE:` footer | major |
+| `chore:` / `docs:` / `refactor:` / `test:` / `style:` / `build:` / `ci:` | 不升级 |
+
+多个提交取最高级别；没有触发升级的提交时会报错。扫描范围从最近一个 `v*` tag 到 `HEAD`，没有 tag 时从最后一次修改 `VERSION` 的提交开始。breaking change 按标准 SemVer 升 major，例如 `0.1.0` -> `1.0.0`。
 
 该命令会：
 
@@ -148,7 +162,10 @@ task bump-version -- patch    # 也可用 minor / major / 1.2.3
 
 执行前要求工作树干净，并且已配置 `git user.name` / `user.email`。命令不会 push 远程，需要时再执行 `git push --follow-tags`。
 
+Task 会先解析自己的参数，传给 bump 工具的 flag 必须放在 `--` 之后，例如 `task bump-version -- patch --dry-run`。
+
 - `task bump-version -- patch --dry-run`：只展示将修改的文件和目标版本。
+- `task bump-version -- auto --dry-run`：展示自动推导结果、扫描范围和将修改的文件。
 - `task bump-version -- patch --no-git`：只更新文件并生成代码，不提交、不打 tag。
 - `task version:check`：只校验版本一致性；`task lint` 与 CI 会自动执行。
 

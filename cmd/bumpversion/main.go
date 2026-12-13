@@ -10,7 +10,11 @@ import (
 	"contact-sheet-viewer/internal/version"
 )
 
-const usage = `Usage: bumpversion [--dry-run] [--check] [--no-git] <patch|minor|major|X.Y.Z>
+const usage = `Usage: bumpversion [--dry-run] [--check] [--no-git] <patch|minor|major|auto|X.Y.Z>
+
+auto derives the bump from Conventional Commits:
+  feat -> minor, fix/perf -> patch, ! or BREAKING CHANGE -> major.
+It scans commits since the latest v* tag, or since the last VERSION change.
 
 Options:
   --dry-run  Show changes without writing, generating, committing, or tagging
@@ -61,12 +65,15 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	next, err := resolveNext(current, opts.part)
+	next, detail, err := resolveNext(root, current, opts.part)
 	if err != nil {
 		return err
 	}
 	if err := version.Check(root); err != nil {
 		return err
+	}
+	if detail != "" {
+		fmt.Println(detail)
 	}
 
 	if !opts.dryRun && !opts.noGit {
@@ -162,20 +169,32 @@ func parseArgs(args []string) (options, error) {
 	return opts, nil
 }
 
-func resolveNext(current version.Version, arg string) (version.Version, error) {
+func resolveNext(root string, current version.Version, arg string) (version.Version, string, error) {
 	switch arg {
 	case "patch", "minor", "major":
-		return current.Bump(arg)
+		next, err := current.Bump(arg)
+		return next, "", err
+	case "auto":
+		result, err := version.AutoNext(root, current)
+		if err != nil {
+			return version.Version{}, "", err
+		}
+		base := result.Base
+		if base == "" {
+			base = "the start of history"
+		}
+		detail := fmt.Sprintf("auto: %s since %s -> %s", result.Summary, base, result.Level)
+		return result.Next, detail, nil
 	}
 
 	next, err := version.Parse(arg)
 	if err != nil {
-		return version.Version{}, err
+		return version.Version{}, "", err
 	}
 	if current.Compare(next) >= 0 {
-		return version.Version{}, fmt.Errorf("new version %s must be greater than current %s", next, current)
+		return version.Version{}, "", fmt.Errorf("new version %s must be greater than current %s", next, current)
 	}
-	return next, nil
+	return next, "", nil
 }
 
 func printChanges(changes []version.Change) {
