@@ -2,7 +2,7 @@ version: '3'
 
 vars:
   BIN: dist/csviewer{{if eq OS "windows"}}.exe{{end}}
-  VERSION: 0.1.0
+  VERSION: 0.2.0
 
 tasks:
   default:
