@@ -3,7 +3,7 @@
 [![CI](https://github.com/lsq6815/contact-sheet-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/lsq6815/contact-sheet-viewer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 M3「扩展」工程基线。
+按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 v1.0.0（M0–M3）工程基线。
 
 当前已实现 M0–M3 链路：
 
