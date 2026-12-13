@@ -200,7 +200,11 @@ func detectSceneTimes(ctx context.Context, ffmpegPath, path string, threshold, d
 
 	times = dedupeTimes(times)
 	if len(times) == 0 {
-		return nil, fmt.Errorf("%w: no scene changes above threshold %.2f", ErrUnsupportedMedia, threshold)
+		return nil, fmt.Errorf(
+			"%w above threshold %.2f; lower the threshold or choose another sampling method",
+			ErrNoSceneChanges,
+			threshold,
+		)
 	}
 	return pickEvenly(times, count), nil
 }

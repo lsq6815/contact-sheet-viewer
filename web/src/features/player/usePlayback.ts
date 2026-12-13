@@ -13,6 +13,7 @@ export type PlaybackState = {
   loading: boolean;
   error?: string;
   retryWithHLS: () => void;
+  clearError: () => void;
 };
 
 export function usePlayback(source: Source | undefined): PlaybackState {
@@ -81,5 +82,9 @@ export function usePlayback(source: Source | undefined): PlaybackState {
     request(source, 'hls');
   }, [request, session?.mode, source]);
 
-  return { session, loading, error, retryWithHLS };
+  const clearError = useCallback(() => {
+    setError(undefined);
+  }, []);
+
+  return { session, loading, error, retryWithHLS, clearError };
 }

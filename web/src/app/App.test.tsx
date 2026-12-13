@@ -209,4 +209,9 @@ test('rejects files larger than the upload limit without a request', async () =>
 
   expect(await screen.findByTestId('error-banner')).toHaveTextContent('超过上传上限');
   expect(uploadRequests).toHaveLength(0);
+
+  fireEvent.click(screen.getByTestId('dismiss-error'));
+  await waitFor(() => {
+    expect(screen.queryByTestId('error-banner')).not.toBeInTheDocument();
+  });
 });

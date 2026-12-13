@@ -12,6 +12,7 @@ import {
   Play,
   Server,
   Upload,
+  X,
 } from 'lucide-react';
 
 import {
@@ -40,6 +41,7 @@ import {
   toCreateSheetRequest,
 } from '../lib/contact-sheet/options';
 import type { SheetOptions, SheetStrategy } from '../lib/contact-sheet/options';
+import { formatJobError } from '../lib/format/errors';
 import { findTileIndex, formatTimecode } from '../lib/format/timecode';
 import { usePlayerStore } from '../stores/player';
 import { downloadSheet } from '../features/contact-sheet/export';
@@ -166,7 +168,7 @@ export function App() {
       return;
     }
     if (job.state === 'failed') {
-      setJobError(job.error ?? '拼图任务失败。');
+      setJobError(formatJobError(job.error ?? '拼图任务失败。'));
       setJobId(undefined);
       return;
     }
@@ -268,7 +270,18 @@ export function App() {
   }
 
   function updateSheetOptions(patch: Partial<SheetOptions>) {
+    setJobError(undefined);
     setSheetOptions((previous) => ({ ...previous, ...patch }));
+  }
+
+  function dismissErrors() {
+    setJobError(undefined);
+    setLocalError(undefined);
+    setExportError(undefined);
+    createSource.reset();
+    createUpload.reset();
+    createSheet.reset();
+    playback.clearError();
   }
 
   function commitCols() {
@@ -591,9 +604,22 @@ export function App() {
         <div
           role="alert"
           data-testid="error-banner"
-          className="mx-6 mt-4 rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300"
+          className="mx-6 mt-4 flex items-start gap-3 rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300"
         >
-          {jobError ?? localError ?? exportError ?? playback.error ?? describeError(error)}
+          <span className="min-w-0 flex-1">
+            {jobError ?? localError ?? exportError ?? playback.error ?? describeError(error)}
+          </span>
+          <button
+            type="button"
+            data-testid="dismiss-error"
+            aria-label="关闭错误提示"
+            title="关闭提示"
+            onClick={dismissErrors}
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-red-900 px-2 py-0.5 text-xs text-red-300 transition hover:border-red-600 hover:text-red-200"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            关闭
+          </button>
         </div>
       ) : null}
 

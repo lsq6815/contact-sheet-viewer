@@ -46,6 +46,8 @@ var (
 	ErrInvalidParams = errors.New("invalid sheet parameters")
 	// ErrUnsupportedMedia means the source cannot produce a contact sheet.
 	ErrUnsupportedMedia = errors.New("source has no usable video stream")
+	// ErrNoSceneChanges means scene sampling found no frame above the threshold.
+	ErrNoSceneChanges = errors.New("no scene changes detected")
 	// ErrFFmpegUnavailable means frame extraction cannot run.
 	ErrFFmpegUnavailable = errors.New("ffmpeg is unavailable")
 )

@@ -99,6 +99,37 @@ test('switches sampling strategies', async ({ page }, testInfo) => {
   expect(consoleErrors).toEqual([]);
 });
 
+test('dismisses the no-scene-changes error', async ({ page }, testInfo) => {
+  const fixture = testInfo.outputPath('static.mp4');
+  generateFixture(
+    [
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=gray:s=320x180:r=24:d=2',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+    ],
+    fixture,
+  );
+
+  await page.goto('/');
+  await expect(page.getByTestId('server-version')).toContainText('0.1.0');
+  await openMedia(page, fixture);
+  await expect(page.getByTestId('tile')).toHaveCount(12, { timeout: 15_000 });
+
+  await page.getByTestId('strategy-select').selectOption('scene');
+  const banner = page.getByTestId('error-banner');
+  await expect(banner).toBeVisible({ timeout: 15_000 });
+  await expect(banner).toContainText('未检测到超过当前阈值');
+  await expect(banner).not.toContainText('no usable video stream');
+
+  await page.getByTestId('dismiss-error').click();
+  await expect(banner).toHaveCount(0);
+});
+
 test('changes density and column count', async ({ page }, testInfo) => {
   const fixture = testInfo.outputPath('density.mp4');
   generateFixture(videoFixtureArgs(), fixture);
