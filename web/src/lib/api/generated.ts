@@ -3,7 +3,7 @@
  * Do not edit manually.
  * Contact Sheet Viewer API
  * Local-first API for the Contact Sheet Viewer core.
- * OpenAPI spec version: 0.2.0
+ * OpenAPI spec version: 1.0.0
  */
 import {
   useMutation,

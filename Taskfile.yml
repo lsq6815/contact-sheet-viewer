@@ -3,7 +3,7 @@ version: '3'
 vars:
   BIN: dist/csviewer{{if eq OS "windows"}}.exe{{end}}
   DESKTOP_BIN: desktop/src-tauri/target/release/csviewer-desktop{{if eq OS "windows"}}.exe{{end}}
-  VERSION: 0.2.0
+  VERSION: 1.0.0
 
 tasks:
   default:
