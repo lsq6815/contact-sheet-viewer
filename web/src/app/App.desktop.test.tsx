@@ -65,6 +65,9 @@ beforeEach(() => {
       if (url.endsWith('/v1/sources') && init?.method === 'POST') {
         return jsonResponse(sourceBody, 201);
       }
+      if (url.endsWith('/v1/uploads') && init?.method === 'POST') {
+        return jsonResponse(sourceBody, 201);
+      }
       if (url.includes('/sheets')) {
         return jsonResponse(
           {
@@ -131,4 +134,42 @@ test('desktop picker registers the selected path with the sidecar', async () => 
     );
   });
   expect(await screen.findByText('clip.mp4')).toBeInTheDocument();
+});
+
+test('desktop drag and drop uploads a dropped gif through the browser upload path', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByTestId('server-version')).toHaveTextContent('0.1.0');
+  });
+
+  const file = new File(['gif'], 'anim.gif', { type: 'image/gif' });
+  fireEvent.drop(screen.getByTestId('app-root'), {
+    dataTransfer: { files: [file], types: ['Files'] },
+  });
+
+  await waitFor(() => {
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(
+          ([input, init]) => String(input) === '/v1/uploads' && init?.method === 'POST',
+        ),
+    ).toBe(true);
+  });
+
+  const uploadCall = vi.mocked(fetch).mock.calls.find(([input]) => String(input) === '/v1/uploads');
+  expect((uploadCall?.[1]?.body as FormData).get('file')).toBe(file);
+  expect(mocks.pickMediaFile).not.toHaveBeenCalled();
+
+  await waitFor(() => {
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/sheets'))).toBe(
+      true,
+    );
+  });
 });

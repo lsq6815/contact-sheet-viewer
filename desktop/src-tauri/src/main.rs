@@ -34,6 +34,7 @@ fn main() {
                 .title("Contact Sheet Viewer")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(960.0, 640.0)
+                .disable_drag_drop_handler()
                 .build()?;
 
             app.manage(sidecar);
