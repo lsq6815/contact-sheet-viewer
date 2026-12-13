@@ -39,6 +39,20 @@ func TestRegisterAcceptsPathWithoutFFmpeg(t *testing.T) {
 	}
 }
 
+func TestRegisterStoredSkipsAllowedRoots(t *testing.T) {
+	outside := t.TempDir()
+	file := filepath.Join(outside, "media.mp4")
+	if err := os.WriteFile(file, []byte("not really a video"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	registry := NewRegistry("", []string{t.TempDir()}, 32)
+	_, err := registry.RegisterStored(context.Background(), file)
+	if !errors.Is(err, media.ErrFFmpegUnavailable) {
+		t.Fatalf("RegisterStored() error = %v, want ErrFFmpegUnavailable", err)
+	}
+}
+
 func TestRegisterRejectsDirectory(t *testing.T) {
 	root := t.TempDir()
 	registry := NewRegistry("", []string{root}, 32)

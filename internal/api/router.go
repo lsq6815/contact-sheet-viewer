@@ -41,6 +41,7 @@ func NewRouter(
 	r.Use(OriginCheck(cfg))
 	r.Use(SessionAuth(sessions, cfg.Token))
 	r.Use(CSRF)
+	r.Use(UploadLimit(cfg.MaxUploadBytes()))
 
 	strictHandler := gen.NewStrictHandlerWithOptions(srv, nil, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {

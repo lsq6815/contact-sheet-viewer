@@ -28,6 +28,7 @@ type Config struct {
 	Version        string
 	AllowRoots     []string
 	MaxTiles       int
+	MaxUploadGB    int
 	ExtractWorkers int
 
 	MaxTranscodeLongSide int
@@ -44,6 +45,7 @@ type fileConfig struct {
 	Token          *string   `toml:"token"`
 	AllowRoots     *[]string `toml:"allow_roots"`
 	MaxTiles       *int      `toml:"max_tiles"`
+	MaxUploadGB    *int      `toml:"max_upload_gb"`
 	ExtractWorkers *int      `toml:"extract_workers"`
 
 	MaxTranscodeLongSide *int `toml:"max_transcode_long_side"`
@@ -70,6 +72,7 @@ func Defaults() Config {
 		Version:        "dev",
 		AllowRoots:     allowRoots,
 		MaxTiles:       500,
+		MaxUploadGB:    50,
 		ExtractWorkers: 4,
 
 		MaxTranscodeLongSide: 1920,
@@ -93,6 +96,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	token := fs.String("token", "", "bearer token for non-browser clients")
 	configPath := fs.String("config", "", "path to a TOML config file")
 	maxTiles := fs.Int("max-tiles", 0, "maximum number of tiles per sheet")
+	maxUploadGB := fs.Int("max-upload-gb", 0, "maximum upload size in GiB")
 	extractWorkers := fs.Int("extract-workers", 0, "parallel frame extraction workers")
 	maxTranscodeLongSide := fs.Int("max-transcode-long-side", 0, "maximum HLS transcoding long side in pixels")
 	var allowRoots stringList
@@ -150,6 +154,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	}
 	if seen["max-tiles"] {
 		cfg.MaxTiles = *maxTiles
+	}
+	if seen["max-upload-gb"] {
+		cfg.MaxUploadGB = *maxUploadGB
 	}
 	if seen["extract-workers"] {
 		cfg.ExtractWorkers = *extractWorkers
@@ -215,6 +222,9 @@ func applyFile(cfg *Config, path string) error {
 	if fc.MaxTiles != nil {
 		cfg.MaxTiles = *fc.MaxTiles
 	}
+	if fc.MaxUploadGB != nil {
+		cfg.MaxUploadGB = *fc.MaxUploadGB
+	}
 	if fc.ExtractWorkers != nil {
 		cfg.ExtractWorkers = *fc.ExtractWorkers
 	}
@@ -262,6 +272,11 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 			cfg.MaxTiles = maxTiles
 		}
 	}
+	if v := getenv("CSVIEWER_MAX_UPLOAD_GB"); v != "" {
+		if maxUploadGB, err := strconv.Atoi(v); err == nil {
+			cfg.MaxUploadGB = maxUploadGB
+		}
+	}
 	if v := getenv("CSVIEWER_EXTRACT_WORKERS"); v != "" {
 		if workers, err := strconv.Atoi(v); err == nil {
 			cfg.ExtractWorkers = workers
@@ -297,6 +312,10 @@ func (c Config) Validate() error {
 		return fmt.Errorf("max tiles must be between 1 and 500, got %d", c.MaxTiles)
 	}
 
+	if c.MaxUploadGB < 1 || c.MaxUploadGB > 1024 {
+		return fmt.Errorf("max upload GB must be between 1 and 1024, got %d", c.MaxUploadGB)
+	}
+
 	if c.ExtractWorkers < 1 || c.ExtractWorkers > 64 {
 		return fmt.Errorf("extract workers must be between 1 and 64, got %d", c.ExtractWorkers)
 	}
@@ -312,6 +331,11 @@ func (c Config) Validate() error {
 	}
 
 	return nil
+}
+
+// MaxUploadBytes returns the upload limit in bytes.
+func (c Config) MaxUploadBytes() int64 {
+	return int64(c.MaxUploadGB) << 30
 }
 
 type stringList []string

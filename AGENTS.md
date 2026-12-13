@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Contact Sheet Viewer 的可运行前后端应用，当前完成 M1「可用」。已实现 health / capabilities / session、Source 路径注册与 ffprobe 探测、原始媒体直放、uniform contact sheet、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格。上传、场景/关键帧采样、密度/悬停/逐帧/导出、Tauri/CLI/Docker 属于后续里程碑。
+Contact Sheet Viewer 的可运行前后端应用，当前完成 M1「可用」并支持浏览器拖拽/文件选择上传。已实现 health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform contact sheet、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格。场景/关键帧采样、密度/悬停/逐帧/导出、Tauri/CLI/Docker 属于后续里程碑。
 
 - 架构与边界：`docs/ARCHITECTURE.md`
 - 安装、配置与命令：`README.md`
@@ -40,6 +40,7 @@ internal/playback/    播放决策、remux、HLS 会话与清理
 internal/session/     内存会话与 CSRF
 internal/sheet/       uniform 采样、抽帧、JPEG 拼图与分页
 internal/sources/     路径校验、指纹、LRU Source 注册表
+internal/uploads/     浏览器上传流式落盘、文件名清洗与清理
 internal/webui/       go:embed 前端产物与 SPA fallback
 web/                  React 应用、Orval 配置、Playwright
 scripts/smoke.sh      二进制 HTTP/UI 冒烟
@@ -92,9 +93,9 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 
 ### 范围
 
-- 未经明确要求，不要实现上传、场景/关键帧采样、密度/悬停/逐帧/导出、Tauri、CLI 或 Docker；这些属于后续里程碑。M1 的路径注册、探测、直放、uniform 拼图、jobs/SSE/取消、remux/HLS 与动图已经实现。
+- 未经明确要求，不要实现场景/关键帧采样、密度/悬停/逐帧/导出、Tauri、CLI 或 Docker；这些属于后续里程碑。路径注册、上传、探测、直放、uniform 拼图、jobs/SSE/取消、remux/HLS 与动图已经实现。
 - 拼图是异步任务：命中缓存返回 200 + Sheet；未命中提交 job 并返回 202，前端通过轮询或 SSE 获取进度与结果。同类同 Source 任务由 jobs 队列串行执行。
-- 本地文件访问必须经过 `internal/sources` 的允许根目录校验；不要新增绕过白名单的文件读取路径。
+- 本地文件访问必须经过 `internal/sources` 的允许根目录校验；不要新增绕过白名单的文件读取路径。只有服务端自写的上传副本（`internal/uploads`）可以通过 `RegisterStored` 跳过白名单。
 - 不要修改 `docs/ARCHITECTURE.md` 作为实现取巧手段；架构变化先讨论并单独更新文档。
 - 不要提交 `dist/`、`web/dist/`、`internal/webui/dist/` 的构建产物、`node_modules/`、`.tmp/`、Playwright 报告或本地 `config.toml`。
 - 不要修改全局 Git 配置，不要 push 远程，除非用户明确要求。

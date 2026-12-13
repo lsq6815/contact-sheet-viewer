@@ -27,6 +27,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.MaxTiles != 500 {
 		t.Errorf("MaxTiles = %d, want 500", cfg.MaxTiles)
 	}
+	if cfg.MaxUploadGB != 50 {
+		t.Errorf("MaxUploadGB = %d, want 50", cfg.MaxUploadGB)
+	}
+	if got := cfg.MaxUploadBytes(); got != 50<<30 {
+		t.Errorf("MaxUploadBytes() = %d, want %d", got, int64(50)<<30)
+	}
 	if cfg.ExtractWorkers != 4 {
 		t.Errorf("ExtractWorkers = %d, want 4", cfg.ExtractWorkers)
 	}
@@ -155,5 +161,45 @@ func TestLoadMediaSettingsFromEnv(t *testing.T) {
 		if !found {
 			t.Errorf("AllowRoots %v does not contain %s", cfg.AllowRoots, root)
 		}
+	}
+}
+
+func TestLoadMaxUploadGBPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(configPath, []byte("max_upload_gb = 60\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(
+		[]string{"--config", configPath, "--max-upload-gb", "80"},
+		func(key string) string {
+			if key == "CSVIEWER_MAX_UPLOAD_GB" {
+				return "70"
+			}
+			return ""
+		},
+	)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.MaxUploadGB != 80 {
+		t.Errorf("MaxUploadGB = %d, want flag 80", cfg.MaxUploadGB)
+	}
+
+	cfg, err = Load([]string{"--config", configPath}, func(string) string { return "" })
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.MaxUploadGB != 60 {
+		t.Errorf("MaxUploadGB = %d, want file 60", cfg.MaxUploadGB)
+	}
+}
+
+func TestValidateRejectsInvalidMaxUploadGB(t *testing.T) {
+	cfg := Defaults()
+	cfg.MaxUploadGB = 0
+	if err := cfg.Validate(); err == nil {
+		t.Error("Validate() accepted max upload GB of 0")
 	}
 }

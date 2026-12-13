@@ -75,6 +75,43 @@ paths:
           $ref: "#/components/responses/UnsupportedMedia"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/uploads:
+    post:
+      operationId: createUpload
+      summary: Upload a media file
+      description: Streams a multipart upload into the cache and registers it as a source. Used when the browser cannot provide an absolute local path.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Upload stored, probed, and registered as a source.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMedia"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/sources/{sourceId}:
     parameters:
       - $ref: "#/components/parameters/SourceId"
@@ -496,6 +533,12 @@ components:
             $ref: "#/components/schemas/Problem"
     UnsupportedMedia:
       description: The media file could not be probed or is not supported.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PayloadTooLarge:
+      description: The request body exceeds the configured upload limit.
       content:
         application/problem+json:
           schema:

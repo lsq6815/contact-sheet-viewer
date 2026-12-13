@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"syscall"
@@ -24,6 +25,7 @@ import (
 	"contact-sheet-viewer/internal/session"
 	"contact-sheet-viewer/internal/sheet"
 	"contact-sheet-viewer/internal/sources"
+	"contact-sheet-viewer/internal/uploads"
 )
 
 var version = "dev"
@@ -67,6 +69,10 @@ func run(args []string) error {
 	cacheStore, err := cache.New(cfg.CacheDir)
 	if err != nil {
 		return err
+	}
+	uploadStore := uploads.New(filepath.Join(cfg.CacheDir, "uploads"))
+	if err := uploadStore.CleanupOlderThan(24 * time.Hour); err != nil {
+		logger.Warn("clean up stale uploads failed", "error", err)
 	}
 	registry := sources.NewRegistry(ffmpeg.FFprobePath, cfg.AllowRoots, 32)
 	sheets := sheet.NewService(cacheStore, ffmpeg.FFmpegPath, cfg.ExtractWorkers, cfg.MaxTiles)
@@ -180,6 +186,7 @@ Flags:
   --token string       Bearer token for non-browser clients
   --allow-root path    Additional allowed media root (repeatable)
   --max-tiles int      Maximum tiles per sheet (default 500)
+  --max-upload-gb int  Maximum upload size in GiB (default 50)
   --extract-workers int Frame extraction concurrency (default 4)
   --max-transcode-long-side int  Maximum HLS transcoding long side (default 1920)
   --config string      Path to a TOML config file

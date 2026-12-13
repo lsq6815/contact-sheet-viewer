@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { Film, Grid2X2, Pause, Play, Server } from 'lucide-react';
+import type { DragEvent, FormEvent } from 'react';
+import { Film, FolderOpen, Grid2X2, Pause, Play, Server, Upload } from 'lucide-react';
 
 import {
   useCancelJob,
   useCreateSheet,
   useCreateSource,
+  useCreateUpload,
   useGetCapabilities,
   useGetJob,
   useGetSession,
   type Problem,
   type Sheet,
+  type Source,
   type Tile,
 } from '../lib/api/generated';
 import { ApiError, setCsrfToken } from '../lib/api/http';
@@ -31,8 +33,14 @@ export function App() {
 
   const [path, setPath] = useState('');
   const [sheet, setSheet] = useState<Sheet>();
+  const [source, setSource] = useState<Source>();
   const [jobId, setJobId] = useState<string>();
   const [jobError, setJobError] = useState<string>();
+  const [localError, setLocalError] = useState<string>();
+  const [uploadingName, setUploadingName] = useState<string>();
+  const [dragActive, setDragActive] = useState(false);
+  const dragDepth = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const isPlaying = usePlayerStore((state) => state.isPlaying);
@@ -80,17 +88,19 @@ export function App() {
   const createSource = useCreateSource({
     mutation: {
       onSuccess: (response) => {
-        if (response.status !== 201) {
-          return;
+        if (response.status === 201) {
+          startSource(response.data);
         }
-        resetPlayer();
-        setSheet(undefined);
-        setJobId(undefined);
-        setJobError(undefined);
-        createSheet.mutate({
-          sourceId: response.data.id,
-          data: { count: 12 },
-        });
+      },
+    },
+  });
+
+  const createUpload = useCreateUpload({
+    mutation: {
+      onSuccess: (response) => {
+        if (response.status === 201) {
+          startSource(response.data);
+        }
       },
     },
   });
@@ -132,13 +142,13 @@ export function App() {
     }
   }, [jobQuery.error]);
 
-  const source = createSource.data?.status === 201 ? createSource.data.data : undefined;
   const playback = usePlayback(source);
   const ffmpeg = capabilitiesBody?.ffmpeg;
   const activeJob = jobQuery.data?.status === 200 ? jobQuery.data.data : undefined;
   const jobRunning = Boolean(jobId);
-  const busy = createSource.isPending || createSheet.isPending || jobRunning;
-  const error = createSource.error ?? createSheet.error;
+  const busy =
+    createSource.isPending || createUpload.isPending || createSheet.isPending || jobRunning;
+  const error = createSource.error ?? createUpload.error ?? createSheet.error;
   const nativeImage = playback.session?.mode === 'native_image';
   const activeIndex =
     sheet && playback.session && !nativeImage ? findTileIndex(sheet.tiles, currentTime) : -1;
@@ -149,12 +159,86 @@ export function App() {
     if (!trimmed) {
       return;
     }
+    beginOpen();
+    createSource.reset();
+    createSource.mutate({ data: { path: trimmed } });
+  }
+
+  function beginOpen() {
     resetPlayer();
+    setSource(undefined);
     setSheet(undefined);
     setJobId(undefined);
     setJobError(undefined);
+    setLocalError(undefined);
+  }
+
+  function startSource(next: Source) {
+    beginOpen();
+    setSource(next);
+    createSheet.mutate({ sourceId: next.id, data: { count: 12 } });
+  }
+
+  function handleFile(file: File) {
+    if (!sessionData || busy) {
+      return;
+    }
+    const limit = capabilitiesBody?.limits.maxUploadBytes ?? 0;
+    if (limit > 0 && file.size > limit) {
+      setLocalError(
+        `「${file.name}」为 ${formatBytes(file.size)}，超过上传上限 ${formatBytes(limit)}，请改用本地路径打开。`,
+      );
+      return;
+    }
+
+    beginOpen();
     createSource.reset();
-    createSource.mutate({ data: { path: trimmed } });
+    createUpload.reset();
+    setUploadingName(file.name);
+    createUpload.mutate(
+      { data: { file } },
+      {
+        onSettled: () => {
+          setUploadingName(undefined);
+        },
+      },
+    );
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDragActive(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) {
+      handleFile(file);
+    }
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes('Files')) {
+      return;
+    }
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDragActive(true);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes('Files')) {
+      return;
+    }
+    event.preventDefault();
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes('Files')) {
+      return;
+    }
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) {
+      setDragActive(false);
+    }
   }
 
   async function togglePlayback() {
@@ -205,7 +289,26 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
+    <div
+      data-testid="app-root"
+      className="min-h-screen bg-zinc-950 text-zinc-100"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {dragActive ? (
+        <div
+          data-testid="drop-overlay"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 p-8"
+        >
+          <div className="flex w-full max-w-2xl flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-emerald-500 px-8 py-16 text-center">
+            <Upload className="h-10 w-10 text-emerald-400" aria-hidden="true" />
+            <p className="text-lg font-medium">松开以打开媒体</p>
+            <p className="text-sm text-zinc-500">视频或动图会复制到本地缓存</p>
+          </div>
+        </div>
+      ) : null}
       <header className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
         <div className="flex items-center gap-3">
           <Film className="h-6 w-6 text-emerald-400" aria-hidden="true" />
@@ -235,6 +338,30 @@ export function App() {
           className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-emerald-500"
           spellCheck={false}
         />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="video/*,image/*"
+          aria-label="选择媒体文件"
+          data-testid="file-input"
+          className="sr-only"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) {
+              handleFile(file);
+            }
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={!sessionData || busy}
+          className="inline-flex items-center justify-center gap-2 rounded-md border border-zinc-700 px-4 py-2 text-sm font-medium text-zinc-200 transition hover:border-emerald-600 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <FolderOpen className="h-4 w-4" aria-hidden="true" />
+          选择文件
+        </button>
         <button
           type="submit"
           disabled={!sessionData || busy || path.trim() === ''}
@@ -245,13 +372,26 @@ export function App() {
         </button>
       </form>
 
-      {error || jobError || playback.error ? (
+      {uploadingName ? (
+        <div
+          data-testid="upload-progress"
+          className="mx-6 mt-4 flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm text-zinc-300"
+        >
+          <Upload className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+          <span className="min-w-0 truncate">正在上传 {uploadingName}</span>
+          <div className="ml-auto h-1.5 w-32 overflow-hidden rounded bg-zinc-800">
+            <div className="h-full w-1/3 animate-pulse rounded bg-emerald-500" />
+          </div>
+        </div>
+      ) : null}
+
+      {error || jobError || localError || playback.error ? (
         <div
           role="alert"
           data-testid="error-banner"
           className="mx-6 mt-4 rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300"
         >
-          {jobError ?? playback.error ?? describeError(error)}
+          {jobError ?? localError ?? playback.error ?? describeError(error)}
         </div>
       ) : null}
 
@@ -291,7 +431,8 @@ export function App() {
             ) : (
               <div className="text-center text-zinc-500">
                 <Film className="mx-auto mb-3 h-10 w-10" aria-hidden="true" />
-                <p className="text-sm">输入本地路径以打开视频</p>
+                <p className="text-sm">拖入视频/动图，或点击「选择文件」</p>
+                <p className="mt-1 text-xs text-zinc-600">也可在上方输入本地路径以跳过复制</p>
               </div>
             )}
           </div>
@@ -529,4 +670,14 @@ function describeError(error: unknown): string {
     return error.message;
   }
   return '发生未知错误。';
+}
+
+function formatBytes(value: number): string {
+  if (value <= 0) {
+    return '0 B';
+  }
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  const exponent = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
+  const amount = value / 1024 ** exponent;
+  return `${amount >= 10 || exponent === 0 ? Math.round(amount) : amount.toFixed(1)} ${units[exponent]}`;
 }

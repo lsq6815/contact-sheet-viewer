@@ -6,19 +6,20 @@
 
 - Go 本地服务：`/healthz`、`/v1/capabilities`、`/v1/session`
 - 本地媒体 Source 注册、ffprobe 探测、路径白名单、LRU 注册表
+- 打开方式：本地路径、系统文件选择器（上传到缓存）、页面拖拽（上传到缓存）
 - 原始媒体直放（`GET /v1/sources/{id}/stream`，支持 Range/ETag）
 - uniform contact sheet：FFmpeg 抽帧、Go 侧 JPEG 拼图、内容寻址缓存
 - 异步拼图任务：未命中缓存返回 `202 + Job`，命中返回 `200 + Sheet`；任务进度、SSE、取消
 - 播放兜底：remux（`-c copy + faststart`）与 HLS fMP4 转码会话，硬件编码器探测与 `libx264` 回退
 - 能力协商：前端按 RFC 6381 上报容器/编解码能力，后端决定 `direct`/`remux`/`hls`/`native_image`/`unsupported`
 - 动图：GIF/APNG/WebP 以 `<img>` 原生循环播放
-- React 播放器与拼图网格：打开本地路径、播放、12 格拼图、当前格高亮、点击 seek、转码/HLS 播放、任务进度与取消
+- React 播放器与拼图网格：拖拽/选择文件/输入路径打开、播放、12 格拼图、当前格高亮、点击 seek、转码/HLS 播放、任务进度与取消
 - OpenAPI 3.1 契约，生成 Go strict server 与 TypeScript React Query 客户端
 - 配置优先级、结构化日志、请求 ID、优雅关闭、Host/Origin 校验、Cookie 会话、CSRF、安全响应头
 - Go 单测、Vitest、Playwright 端到端、golangci-lint、ESLint、Prettier、TypeScript 检查
 - 单二进制构建，前端产物通过 `go:embed` 打入
 
-上传、场景/关键帧采样、密度与悬停预览、逐帧、导出以及 Tauri/CLI 属于后续里程碑。
+场景/关键帧采样、密度与悬停预览、逐帧、导出以及 Tauri/CLI 属于后续里程碑。
 
 ## 技术栈
 
@@ -52,6 +53,7 @@
 │   ├── session/              # 内存会话与 CSRF
 │   ├── sheet/                # uniform 采样、抽帧、JPEG 拼图与分页
 │   ├── sources/              # 路径校验、指纹、LRU Source 注册表
+│   ├── uploads/              # 浏览器上传流式落盘与清理
 │   └── webui/                # go:embed 前端产物与 SPA fallback
 ├── web/                      # React 应用、Orval 配置、Playwright
 ├── scripts/smoke.sh          # 启动二进制并校验 HTTP/UI
@@ -153,6 +155,7 @@ task build
 | GET | `/v1/session` | 创建会话，设置 HttpOnly Cookie，返回 CSRF token |
 | GET | `/v1/capabilities` | 版本、Go 版本、FFmpeg 信息、features、limits |
 | POST | `/v1/sources` | 注册本地路径并同步探测，返回 Source |
+| POST | `/v1/uploads` | multipart 上传（拖拽/文件选择器），流式落盘并返回 Source |
 | GET | `/v1/sources/{id}` | 查询已注册 Source 与 probe |
 | DELETE | `/v1/sources/{id}` | 注销 Source，不删除源文件 |
 | GET | `/v1/sources/{id}/stream` | 原始媒体直放，支持 Range/ETag |
@@ -203,7 +206,7 @@ task e2e
 - 全局安全响应头（CSP、nosniff、no-referrer、X-Frame-Options）
 - 文件访问受允许根目录限制，默认只允许用户主目录；`EvalSymlinks` 后做前缀校验
 - 读取本地文件只使用 `exec.Command` 参数数组，不经过 shell
-- 上传端点尚未实现（不在 M1 范围）
+- 上传流式写入缓存 `uploads/`，默认上限 50 GiB（`--max-upload-gb`），超限中断并清理；注销 Source 时删除上传副本
 
 ## 说明
 

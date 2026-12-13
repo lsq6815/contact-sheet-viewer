@@ -77,7 +77,17 @@ func NewRegistry(ffprobePath string, allowRoots []string, limit int) *Registry {
 
 // Register validates, probes, and stores a local media file.
 func (r *Registry) Register(ctx context.Context, rawPath string) (Source, error) {
-	path, err := r.resolvePath(rawPath)
+	return r.register(ctx, rawPath, false)
+}
+
+// RegisterStored probes and stores a file the server itself wrote, such as an
+// upload. The path is trusted and skips the allowed-roots check.
+func (r *Registry) RegisterStored(ctx context.Context, rawPath string) (Source, error) {
+	return r.register(ctx, rawPath, true)
+}
+
+func (r *Registry) register(ctx context.Context, rawPath string, trusted bool) (Source, error) {
+	path, err := r.resolvePath(rawPath, trusted)
 	if err != nil {
 		return Source{}, err
 	}
@@ -183,7 +193,7 @@ func (r *Registry) evict() {
 	}
 }
 
-func (r *Registry) resolvePath(rawPath string) (string, error) {
+func (r *Registry) resolvePath(rawPath string, trusted bool) (string, error) {
 	rawPath = strings.TrimSpace(rawPath)
 	if rawPath == "" {
 		return "", fmt.Errorf("%w: path is empty", ErrInvalidPath)
@@ -207,7 +217,7 @@ func (r *Registry) resolvePath(rawPath string) (string, error) {
 		return "", fmt.Errorf("%w: %v", ErrInvalidPath, err)
 	}
 
-	if !r.allowed(resolved) {
+	if !trusted && !r.allowed(resolved) {
 		return "", fmt.Errorf("%w: the path is outside the configured roots", ErrPathNotAllowed)
 	}
 

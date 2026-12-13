@@ -341,6 +341,11 @@ export type NotFoundResponse = Problem;
 export type UnsupportedMediaResponse = Problem;
 
 /**
+ * The request body exceeds the configured upload limit.
+ */
+export type PayloadTooLargeResponse = Problem;
+
+/**
  * A required media tool is unavailable.
  */
 export type ServiceUnavailableResponse = Problem;
@@ -354,6 +359,10 @@ export type BadGatewayResponse = Problem;
  * The requested byte range cannot be satisfied.
  */
 export type RangeNotSatisfiableResponse = Problem;
+
+export type CreateUploadBody = {
+  file: Blob | File;
+};
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
@@ -1259,6 +1268,123 @@ export const useCreateSource = <TError = BadRequestResponse | UnauthorizedRespon
         TContext
       > => {
       return useMutation(getCreateSourceMutationOptions(options), queryClient);
+    }
+
+export type createUploadResponse201 = {
+  data: Source
+  status: 201
+}
+
+export type createUploadResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createUploadResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createUploadResponse413 = {
+  data: PayloadTooLargeResponse
+  status: 413
+}
+
+export type createUploadResponse415 = {
+  data: UnsupportedMediaResponse
+  status: 415
+}
+
+export type createUploadResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createUploadResponseSuccess = (createUploadResponse201) & {
+  headers: Headers;
+};
+export type createUploadResponseError = (createUploadResponse400 | createUploadResponse401 | createUploadResponse413 | createUploadResponse415 | createUploadResponse503) & {
+  headers: Headers;
+};
+
+export type createUploadResponse = (createUploadResponseSuccess | createUploadResponseError)
+
+export const getCreateUploadUrl = () => {
+
+
+
+
+  return `/v1/uploads`
+}
+
+/**
+ * Streams a multipart upload into the cache and registers it as a source. Used when the browser cannot provide an absolute local path.
+ * @summary Upload a media file
+ */
+export const createUpload = async (createUploadBody: CreateUploadBody, options?: Parameters<typeof customFetch>[1]): Promise<createUploadResponse> => {
+    const formData = new FormData();
+formData.append(`file`, createUploadBody.file);
+
+  return customFetch<createUploadResponse>(getCreateUploadUrl(),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+);}
+
+
+
+
+
+export const getCreateUploadMutationKey = () => ['createUpload'] as const;
+
+export const getCreateUploadMutationOptions = <TError = BadRequestResponse | UnauthorizedResponse | PayloadTooLargeResponse | UnsupportedMediaResponse | ServiceUnavailableResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createUpload>>, TError,CreateUploadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createUpload>>, TError,CreateUploadMutationVariables, TContext> => {
+
+const mutationKey = getCreateUploadMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createUpload>>, CreateUploadMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createUpload(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateUploadMutationResult = NonNullable<Awaited<ReturnType<typeof createUpload>>>
+    export type CreateUploadMutationBody = CreateUploadBody
+    export type CreateUploadMutationError = BadRequestResponse | UnauthorizedResponse | PayloadTooLargeResponse | UnsupportedMediaResponse | ServiceUnavailableResponse
+    export type CreateUploadMutationVariables = {data: CreateUploadBody}
+
+    /**
+ * Streams a multipart upload into the cache and registers it as a source. Used when the browser cannot provide an absolute local path.
+ * @summary Upload a media file
+ */
+export const useCreateUpload = <TError = BadRequestResponse | UnauthorizedResponse | PayloadTooLargeResponse | UnsupportedMediaResponse | ServiceUnavailableResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createUpload>>, TError,CreateUploadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createUpload>>,
+        TError,
+        CreateUploadMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateUploadMutationOptions(options), queryClient);
     }
 
 export type getSourceResponse200 = {

@@ -257,6 +257,19 @@ func CSRF(next http.Handler) http.Handler {
 	})
 }
 
+// UploadLimit caps the body of multipart uploads before the generated
+// multipart reader consumes it.
+func UploadLimit(limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && r.URL.Path == "/v1/uploads" && limit > 0 {
+				r.Body = http.MaxBytesReader(w, r.Body, limit+(1<<20))
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 type statusWriter struct {
 	http.ResponseWriter
 	status int

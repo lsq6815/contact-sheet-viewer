@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"contact-sheet-viewer/internal/playback"
 	"contact-sheet-viewer/internal/sheet"
 	"contact-sheet-viewer/internal/sources"
+	"contact-sheet-viewer/internal/uploads"
 )
 
 // Server implements the generated strict OpenAPI interface.
@@ -33,6 +35,7 @@ type Server struct {
 	sheets   *sheet.Service
 	jobs     *jobs.Manager
 	playback *playback.Service
+	uploads  *uploads.Store
 	logger   *slog.Logger
 }
 
@@ -48,6 +51,7 @@ func NewServer(cfg config.Config, ffmpeg platform.FFmpegInfo, registry *sources.
 		sheets:   sheets,
 		jobs:     jobManager,
 		playback: playbackService,
+		uploads:  uploads.New(filepath.Join(cfg.CacheDir, "uploads")),
 		logger:   logger,
 	}
 }
@@ -68,10 +72,10 @@ func (s *Server) GetCapabilities(context.Context, gen.GetCapabilitiesRequestObje
 			Available: s.ffmpeg.Available,
 			Version:   s.ffmpeg.Version,
 		},
-		Features: []string{"health", "capabilities", "session", "sources", "stream", "sheets", "sheet-jobs", "jobs", "assets", "playback", "remux", "hls"},
+		Features: []string{"health", "capabilities", "session", "sources", "uploads", "stream", "sheets", "sheet-jobs", "jobs", "assets", "playback", "remux", "hls"},
 		Limits: gen.Limits{
 			MaxTiles:       int32(s.cfg.MaxTiles),
-			MaxUploadBytes: 0,
+			MaxUploadBytes: s.cfg.MaxUploadBytes(),
 		},
 	}, nil
 }
@@ -102,6 +106,59 @@ func (s *Server) CreateSource(ctx context.Context, request gen.CreateSourceReque
 	return gen.CreateSource201JSONResponse(toAPISource(source)), nil
 }
 
+// CreateUpload streams a multipart file into the uploads directory, registers
+// it as a source, and removes the stored copy when registration fails.
+func (s *Server) CreateUpload(ctx context.Context, request gen.CreateUploadRequestObject) (gen.CreateUploadResponseObject, error) {
+	if request.Body == nil {
+		return nil, newHTTPError(http.StatusBadRequest, "invalid_request", "A multipart file upload is required.")
+	}
+
+	for {
+		part, err := request.Body.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			if mapped := uploadSizeError(err); mapped != nil {
+				return nil, mapped
+			}
+			return nil, newHTTPError(http.StatusBadRequest, "invalid_request", "The multipart body could not be read.")
+		}
+
+		if part.FormName() != "file" {
+			_ = part.Close()
+			continue
+		}
+
+		path, saveErr := s.uploads.Save(part.FileName(), part, s.cfg.MaxUploadBytes())
+		_ = part.Close()
+		if saveErr != nil {
+			if mapped := uploadSizeError(saveErr); mapped != nil {
+				return nil, mapped
+			}
+			return nil, saveErr
+		}
+
+		source, registerErr := s.sources.RegisterStored(ctx, path)
+		if registerErr != nil {
+			_ = s.uploads.Remove(path)
+			return nil, registerErr
+		}
+
+		return gen.CreateUpload201JSONResponse(toAPISource(source)), nil
+	}
+
+	return nil, newHTTPError(http.StatusBadRequest, "invalid_request", "A multipart file part is required.")
+}
+
+func uploadSizeError(err error) error {
+	var tooLarge *http.MaxBytesError
+	if errors.Is(err, uploads.ErrTooLarge) || errors.As(err, &tooLarge) {
+		return newHTTPError(http.StatusRequestEntityTooLarge, "upload_too_large", "The upload exceeds the configured size limit.")
+	}
+	return nil
+}
+
 func (s *Server) GetSource(_ context.Context, request gen.GetSourceRequestObject) (gen.GetSourceResponseObject, error) {
 	source, ok := s.sources.Get(request.SourceId)
 	if !ok {
@@ -111,9 +168,11 @@ func (s *Server) GetSource(_ context.Context, request gen.GetSourceRequestObject
 }
 
 func (s *Server) DeleteSource(_ context.Context, request gen.DeleteSourceRequestObject) (gen.DeleteSourceResponseObject, error) {
-	if !s.sources.Delete(request.SourceId) {
+	source, ok := s.sources.Get(request.SourceId)
+	if !ok || !s.sources.Delete(request.SourceId) {
 		return nil, sources.ErrSourceNotFound
 	}
+	_ = s.uploads.Remove(source.Path)
 	return gen.DeleteSource204Response{}, nil
 }
 

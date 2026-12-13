@@ -5,6 +5,7 @@ open = false
 log_level = "info"
 
 # max_tiles = 500
+# max_upload_gb = 50
 # extract_workers = 4
 # max_transcode_long_side = 1920
 
