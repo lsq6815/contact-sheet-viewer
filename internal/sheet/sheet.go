@@ -18,17 +18,27 @@ import (
 )
 
 const (
-	defaultCount       = 24
-	defaultTileWidth   = 192
-	defaultCols        = 6
-	defaultGap         = 8
-	defaultQuality     = 88
-	margin             = 8
-	maxSheetEdge       = 8192
-	backgroundR        = 0x0f
-	backgroundG        = 0x11
-	backgroundB        = 0x15
-	extractJPEGQuality = 3
+	defaultCount           = 24
+	defaultTileWidth       = 192
+	defaultCols            = 6
+	defaultGap             = 8
+	defaultQuality         = 88
+	defaultIntervalSeconds = 2
+	defaultSceneThreshold  = 0.3
+	margin                 = 8
+	maxSheetEdge           = 8192
+	backgroundR            = 0x0f
+	backgroundG            = 0x11
+	backgroundB            = 0x15
+	extractJPEGQuality     = 3
+)
+
+// Strategy names accepted by the sheet API.
+const (
+	StrategyUniform  = "uniform"
+	StrategyInterval = "interval"
+	StrategyScene    = "scene"
+	StrategyKeyframe = "keyframe"
 )
 
 var (
@@ -42,35 +52,45 @@ var (
 
 // Params controls sampling and layout.
 type Params struct {
-	Strategy  string `json:"strategy"`
-	Count     int    `json:"count"`
-	TileWidth int    `json:"tileWidth"`
-	Cols      int    `json:"cols"`
-	Gap       int    `json:"gap"`
-	Format    string `json:"format"`
-	Quality   int    `json:"quality"`
+	Strategy        string  `json:"strategy"`
+	Count           int     `json:"count"`
+	IntervalSeconds float64 `json:"intervalSeconds"`
+	SceneThreshold  float64 `json:"sceneThreshold"`
+	TileWidth       int     `json:"tileWidth"`
+	Cols            int     `json:"cols"`
+	Gap             int     `json:"gap"`
+	Format          string  `json:"format"`
+	Quality         int     `json:"quality"`
 }
 
 // DefaultParams returns the documented defaults.
 func DefaultParams() Params {
 	return Params{
-		Strategy:  "uniform",
-		Count:     defaultCount,
-		TileWidth: defaultTileWidth,
-		Cols:      defaultCols,
-		Gap:       defaultGap,
-		Format:    "jpeg",
-		Quality:   defaultQuality,
+		Strategy:        StrategyUniform,
+		Count:           defaultCount,
+		IntervalSeconds: defaultIntervalSeconds,
+		SceneThreshold:  defaultSceneThreshold,
+		TileWidth:       defaultTileWidth,
+		Cols:            defaultCols,
+		Gap:             defaultGap,
+		Format:          "jpeg",
+		Quality:         defaultQuality,
 	}
 }
 
 // Validate checks ranges and normalizes empty fields.
 func (p *Params) Validate(maxTiles int) error {
 	if p.Strategy == "" {
-		p.Strategy = "uniform"
+		p.Strategy = StrategyUniform
 	}
 	if p.Count == 0 {
 		p.Count = defaultCount
+	}
+	if p.IntervalSeconds == 0 {
+		p.IntervalSeconds = defaultIntervalSeconds
+	}
+	if p.SceneThreshold == 0 {
+		p.SceneThreshold = defaultSceneThreshold
 	}
 	if p.TileWidth == 0 {
 		p.TileWidth = defaultTileWidth
@@ -85,8 +105,16 @@ func (p *Params) Validate(maxTiles int) error {
 		p.Quality = defaultQuality
 	}
 
-	if p.Strategy != "uniform" {
+	switch p.Strategy {
+	case StrategyUniform, StrategyInterval, StrategyScene, StrategyKeyframe:
+	default:
 		return fmt.Errorf("%w: strategy %q is not supported", ErrInvalidParams, p.Strategy)
+	}
+	if p.IntervalSeconds < 0.1 || p.IntervalSeconds > 3600 {
+		return fmt.Errorf("%w: intervalSeconds must be between 0.1 and 3600", ErrInvalidParams)
+	}
+	if p.SceneThreshold < 0.01 || p.SceneThreshold > 1 {
+		return fmt.Errorf("%w: sceneThreshold must be between 0.01 and 1", ErrInvalidParams)
 	}
 	if p.Format != "jpeg" {
 		return fmt.Errorf("%w: format %q is not supported", ErrInvalidParams, p.Format)
@@ -118,21 +146,25 @@ func (p *Params) Validate(maxTiles int) error {
 // Canonical returns the stable cache-key representation.
 func (p Params) Canonical() []byte {
 	data, _ := json.Marshal(struct {
-		Strategy  string `json:"strategy"`
-		Count     int    `json:"count"`
-		TileWidth int    `json:"tileWidth"`
-		Cols      int    `json:"cols"`
-		Gap       int    `json:"gap"`
-		Format    string `json:"format"`
-		Quality   int    `json:"quality"`
+		Strategy        string  `json:"strategy"`
+		Count           int     `json:"count"`
+		IntervalSeconds float64 `json:"intervalSeconds"`
+		SceneThreshold  float64 `json:"sceneThreshold"`
+		TileWidth       int     `json:"tileWidth"`
+		Cols            int     `json:"cols"`
+		Gap             int     `json:"gap"`
+		Format          string  `json:"format"`
+		Quality         int     `json:"quality"`
 	}{
-		Strategy:  p.Strategy,
-		Count:     p.Count,
-		TileWidth: p.TileWidth,
-		Cols:      p.Cols,
-		Gap:       p.Gap,
-		Format:    p.Format,
-		Quality:   p.Quality,
+		Strategy:        p.Strategy,
+		Count:           p.Count,
+		IntervalSeconds: p.IntervalSeconds,
+		SceneThreshold:  p.SceneThreshold,
+		TileWidth:       p.TileWidth,
+		Cols:            p.Cols,
+		Gap:             p.Gap,
+		Format:          p.Format,
+		Quality:         p.Quality,
 	})
 	return data
 }
@@ -180,14 +212,15 @@ type Input struct {
 
 // Service generates and caches contact sheets.
 type Service struct {
-	cache      *cache.Store
-	ffmpegPath string
-	workers    int
-	maxTiles   int
+	cache       *cache.Store
+	ffmpegPath  string
+	ffprobePath string
+	workers     int
+	maxTiles    int
 }
 
 // NewService builds a sheet service.
-func NewService(store *cache.Store, ffmpegPath string, workers, maxTiles int) *Service {
+func NewService(store *cache.Store, ffmpegPath, ffprobePath string, workers, maxTiles int) *Service {
 	if workers <= 0 {
 		workers = 4
 	}
@@ -195,10 +228,11 @@ func NewService(store *cache.Store, ffmpegPath string, workers, maxTiles int) *S
 		maxTiles = 500
 	}
 	return &Service{
-		cache:      store,
-		ffmpegPath: ffmpegPath,
-		workers:    workers,
-		maxTiles:   maxTiles,
+		cache:       store,
+		ffmpegPath:  ffmpegPath,
+		ffprobePath: ffprobePath,
+		workers:     workers,
+		maxTiles:    maxTiles,
 	}
 }
 
@@ -229,8 +263,15 @@ func (s *Service) GenerateWithProgress(ctx context.Context, input Input, params 
 		return Sheet{}, ErrFFmpegUnavailable
 	}
 
+	times, err := s.sampleTimes(ctx, input, params, progress)
+	if err != nil {
+		return Sheet{}, err
+	}
+	if len(times) == 0 {
+		return Sheet{}, fmt.Errorf("%w: no frames selected", ErrUnsupportedMedia)
+	}
+
 	metaID := cache.SheetAssetID(input.Fingerprint, params.Canonical())
-	times := uniformTimes(input.Probe.DurationSeconds, params.Count)
 	frames, err := extractFrames(ctx, s.ffmpegPath, input.Path, times, params.TileWidth, input.Probe.Video.FPS, s.workers, func(processed, total int) {
 		if progress != nil {
 			progress(Progress{Phase: "extract", Processed: processed, Total: total})
@@ -241,7 +282,7 @@ func (s *Service) GenerateWithProgress(ctx context.Context, input Input, params 
 	}
 
 	if progress != nil {
-		progress(Progress{Phase: "compose", Processed: params.Count, Total: params.Count})
+		progress(Progress{Phase: "compose", Processed: len(times), Total: len(times)})
 	}
 
 	result, images, err := compose(metaID, input, params, times, frames)
@@ -338,7 +379,8 @@ func compose(metaID string, input Input, params Params, times []float64, frames 
 		return Sheet{}, nil, fmt.Errorf("%w: empty frame", ErrUnsupportedMedia)
 	}
 
-	totalRows := (params.Count + params.Cols - 1) / params.Cols
+	tileCount := len(frames)
+	totalRows := (tileCount + params.Cols - 1) / params.Cols
 	width := 2*margin + params.Cols*tileWidth + (params.Cols-1)*params.Gap
 
 	availableHeight := maxSheetEdge - 2*margin
@@ -354,7 +396,7 @@ func compose(metaID string, input Input, params Params, times []float64, frames 
 		SourceID: input.SourceID,
 		Params:   params,
 		Pages:    make([]Page, 0, pageCount),
-		Tiles:    make([]Tile, 0, params.Count),
+		Tiles:    make([]Tile, 0, tileCount),
 	}
 
 	background := &image.Uniform{C: color.RGBA{R: backgroundR, G: backgroundG, B: backgroundB, A: 0xff}}
@@ -366,7 +408,7 @@ func compose(metaID string, input Input, params Params, times []float64, frames 
 		canvas := image.NewRGBA(image.Rect(0, 0, width, height))
 		draw.Draw(canvas, canvas.Bounds(), background, image.Point{}, draw.Src)
 
-		for index := startRow * params.Cols; index < params.Count; index++ {
+		for index := startRow * params.Cols; index < tileCount; index++ {
 			row := index / params.Cols
 			if row >= startRow+rows {
 				break

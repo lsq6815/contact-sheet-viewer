@@ -211,7 +211,7 @@ paths:
       - $ref: "#/components/parameters/SourceId"
     post:
       operationId: createSheet
-      summary: Generate or reuse a uniform contact sheet
+      summary: Generate or reuse a contact sheet
       security:
         - sessionCookie: []
         - bearerAuth: []
@@ -720,14 +720,29 @@ components:
       properties:
         strategy:
           type: string
-          enum: [uniform]
+          enum: [uniform, interval, scene, keyframe]
           default: uniform
+          description: Sampling strategy. `count` is the maximum number of tiles for every strategy.
         count:
           type: integer
           format: int32
           minimum: 1
           maximum: 500
           default: 24
+        intervalSeconds:
+          type: number
+          format: double
+          minimum: 0.1
+          maximum: 3600
+          default: 2
+          description: Seconds between samples for the `interval` strategy.
+        sceneThreshold:
+          type: number
+          format: double
+          minimum: 0.01
+          maximum: 1
+          default: 0.3
+          description: Scene-change score threshold for the `scene` strategy.
         tileWidth:
           type: integer
           format: int32
@@ -759,14 +774,20 @@ components:
     SheetParams:
       type: object
       additionalProperties: false
-      required: [strategy, count, tileWidth, cols, gap, format, quality]
+      required: [strategy, count, intervalSeconds, sceneThreshold, tileWidth, cols, gap, format, quality]
       properties:
         strategy:
           type: string
-          enum: [uniform]
+          enum: [uniform, interval, scene, keyframe]
         count:
           type: integer
           format: int32
+        intervalSeconds:
+          type: number
+          format: double
+        sceneThreshold:
+          type: number
+          format: double
         tileWidth:
           type: integer
           format: int32

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"contact-sheet-viewer/internal/cache"
@@ -37,7 +38,7 @@ func TestServiceProducesHLSPlaylistAndInitSegment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := New(store, ffmpeg, 1920, platform.H264Encoder{Name: "libx264"})
+	service := New(store, ffmpeg, 1920, platform.H264Encoder{Name: "libx264"}, false)
 	t.Cleanup(service.Close)
 
 	source := sources.Source{
@@ -97,6 +98,64 @@ func TestServiceProducesHLSPlaylistAndInitSegment(t *testing.T) {
 	if initSegment.Info.Size() == 0 {
 		t.Fatal("init segment is empty")
 	}
+}
+
+func TestHLSArgsApplyTonemapWhenAvailable(t *testing.T) {
+	enabled := &Service{maxLongSide: 1920, encoder: platform.H264Encoder{Name: "libx264"}, hdrTonemap: true}
+	filter := filterArg(enabled.hlsArgs("input.mov", true))
+	if !strings.Contains(filter, "zscale") || !strings.Contains(filter, "tonemap=tonemap=hable") {
+		t.Fatalf("HDR filter chain missing tone mapping: %s", filter)
+	}
+
+	unavailable := &Service{maxLongSide: 1920, encoder: platform.H264Encoder{Name: "libx264"}}
+	filter = filterArg(unavailable.hlsArgs("input.mov", true))
+	if strings.Contains(filter, "tonemap") || !strings.Contains(filter, "format=yuv420p") {
+		t.Fatalf("fallback filter chain should keep plain SDR conversion: %s", filter)
+	}
+
+	filter = filterArg(enabled.hlsArgs("input.mov", false))
+	if strings.Contains(filter, "zscale") {
+		t.Fatalf("SDR input should not use tone mapping: %s", filter)
+	}
+}
+
+func TestDescribeTranscodeExplainsHDRAndAlpha(t *testing.T) {
+	hdr := &media.VideoStream{ColorTransfer: "smpte2084"}
+	decision := describeTranscode(hdr, Decision{
+		Mode:   media.PlaybackHLS,
+		Reason: "HDR source requires transcoding",
+	}, true)
+	if !strings.Contains(decision.Reason, "tone mapping applied") {
+		t.Errorf("reason = %q, want tone mapping note", decision.Reason)
+	}
+
+	decision = describeTranscode(hdr, Decision{
+		Mode:   media.PlaybackHLS,
+		Reason: "HDR source requires transcoding",
+	}, false)
+	if !strings.Contains(decision.Reason, "unavailable") {
+		t.Errorf("reason = %q, want fallback note", decision.Reason)
+	}
+
+	alpha := &media.VideoStream{HasAlpha: true}
+	decision = describeTranscode(alpha, Decision{Mode: media.PlaybackHLS, Reason: "alpha channel requires transcoding"}, true)
+	if !strings.Contains(decision.Reason, "alpha channel is dropped") {
+		t.Errorf("reason = %q, want alpha note", decision.Reason)
+	}
+
+	direct := describeTranscode(hdr, Decision{Mode: media.PlaybackDirect, Reason: "direct"}, true)
+	if direct.Reason != "direct" {
+		t.Errorf("direct reason = %q, want unchanged", direct.Reason)
+	}
+}
+
+func filterArg(args []string) string {
+	for index, arg := range args {
+		if arg == "-vf" && index+1 < len(args) {
+			return args[index+1]
+		}
+	}
+	return ""
 }
 
 func TestRunRemuxWrapsFailure(t *testing.T) {

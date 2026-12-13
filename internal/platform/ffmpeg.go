@@ -16,6 +16,7 @@ type FFmpegInfo struct {
 	Version     string
 	FFmpegPath  string
 	FFprobePath string
+	HDRTonemap  bool
 }
 
 // DiscoverFFmpeg resolves ffmpeg/ffprobe from an explicit path, a sibling bin/
@@ -99,6 +100,30 @@ func DetectH264Encoder(ctx context.Context, ffmpegPath string) H264Encoder {
 		return fallback
 	}
 	return parseH264Encoder(string(out))
+}
+
+// DetectHDRTonemap reports whether FFmpeg provides the zscale and tonemap
+// filters required for HDR to SDR conversion.
+func DetectHDRTonemap(ctx context.Context, ffmpegPath string) bool {
+	if ffmpegPath == "" {
+		return false
+	}
+	out, err := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-nostdin", "-filters").Output()
+	if err != nil {
+		return false
+	}
+	return parseHDRTonemap(string(out))
+}
+
+func parseHDRTonemap(output string) bool {
+	available := make(map[string]bool)
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 {
+			available[fields[1]] = true
+		}
+	}
+	return available["zscale"] && available["tonemap"]
 }
 
 func parseH264Encoder(output string) H264Encoder {

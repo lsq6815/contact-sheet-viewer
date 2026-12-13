@@ -123,11 +123,17 @@ export interface Source {
   createdAt: string;
 }
 
+/**
+ * Sampling strategy. `count` is the maximum number of tiles for every strategy.
+ */
 export type CreateSheetRequestStrategy = typeof CreateSheetRequestStrategy[keyof typeof CreateSheetRequestStrategy];
 
 
 export const CreateSheetRequestStrategy = {
   uniform: 'uniform',
+  interval: 'interval',
+  scene: 'scene',
+  keyframe: 'keyframe',
 } as const;
 
 export type CreateSheetRequestFormat = typeof CreateSheetRequestFormat[keyof typeof CreateSheetRequestFormat];
@@ -138,12 +144,25 @@ export const CreateSheetRequestFormat = {
 } as const;
 
 export interface CreateSheetRequest {
+  /** Sampling strategy. `count` is the maximum number of tiles for every strategy. */
   strategy?: CreateSheetRequestStrategy;
   /**
      * @minimum 1
      * @maximum 500
      */
   count?: number;
+  /**
+     * Seconds between samples for the `interval` strategy.
+     * @minimum 0.1
+     * @maximum 3600
+     */
+  intervalSeconds?: number;
+  /**
+     * Scene-change score threshold for the `scene` strategy.
+     * @minimum 0.01
+     * @maximum 1
+     */
+  sceneThreshold?: number;
   /**
      * @minimum 64
      * @maximum 512
@@ -172,6 +191,9 @@ export type SheetParamsStrategy = typeof SheetParamsStrategy[keyof typeof SheetP
 
 export const SheetParamsStrategy = {
   uniform: 'uniform',
+  interval: 'interval',
+  scene: 'scene',
+  keyframe: 'keyframe',
 } as const;
 
 export type SheetParamsFormat = typeof SheetParamsFormat[keyof typeof SheetParamsFormat];
@@ -184,6 +206,8 @@ export const SheetParamsFormat = {
 export interface SheetParams {
   strategy: SheetParamsStrategy;
   count: number;
+  intervalSeconds: number;
+  sceneThreshold: number;
   tileWidth: number;
   cols: number;
   gap: number;
@@ -1813,7 +1837,7 @@ export const getCreateSheetUrl = (sourceId: string,) => {
 }
 
 /**
- * @summary Generate or reuse a uniform contact sheet
+ * @summary Generate or reuse a contact sheet
  */
 export const createSheet = async (sourceId: string,
     createSheetRequest?: CreateSheetRequest, options?: Parameters<typeof customFetch>[1]): Promise<createSheetResponse> => {
@@ -1865,7 +1889,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateSheetMutationError = BadRequestResponse | UnauthorizedResponse | NotFoundResponse | UnsupportedMediaResponse | ServiceUnavailableResponse
     export type CreateSheetMutationVariables = {sourceId: string;data?: CreateSheetRequest}
 
-    /** @summary Generate or reuse a uniform contact sheet */
+    /** @summary Generate or reuse a contact sheet */
 export const useCreateSheet = <TError = BadRequestResponse | UnauthorizedResponse | NotFoundResponse | UnsupportedMediaResponse | ServiceUnavailableResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSheet>>, TError,CreateSheetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<

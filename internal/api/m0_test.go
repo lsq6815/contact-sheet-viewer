@@ -43,10 +43,10 @@ func TestM0SourceSheetAndStreamFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := sources.NewRegistry(ffprobe, []string{dir}, 32)
-	sheets := sheet.NewService(cacheStore, ffmpeg, 4, 500)
+	sheets := sheet.NewService(cacheStore, ffmpeg, ffprobe, 4, 500)
 	jobManager := jobs.New(2)
 	t.Cleanup(jobManager.Close)
-	playbackService := playback.New(cacheStore, ffmpeg, 1920, platform.H264Encoder{Name: "libx264"})
+	playbackService := playback.New(cacheStore, ffmpeg, 1920, platform.H264Encoder{Name: "libx264"}, false)
 	t.Cleanup(playbackService.Close)
 	router := NewRouter(
 		config.Config{
@@ -145,6 +145,35 @@ func TestM0SourceSheetAndStreamFlow(t *testing.T) {
 	}
 	if cached.AssetId != generated.AssetId || len(cached.Tiles) != 12 {
 		t.Errorf("cached sheet differs: %+v", cached)
+	}
+
+	intervalRec := request(t, router, http.MethodPost,
+		"http://127.0.0.1:8787/v1/sources/"+source.Id+"/sheets",
+		bytes.NewReader(mustJSON(t, map[string]any{
+			"strategy":        "interval",
+			"intervalSeconds": 1,
+			"count":           12,
+		})), csrf, cookies)
+	if intervalRec.Code != http.StatusAccepted {
+		t.Fatalf("interval sheet status = %d; body=%s", intervalRec.Code, intervalRec.Body.String())
+	}
+	var intervalJob gen.Job
+	if err := json.Unmarshal(intervalRec.Body.Bytes(), &intervalJob); err != nil {
+		t.Fatal(err)
+	}
+	intervalDone := waitForJob(t, router, intervalJob.Id, cookies)
+	if intervalDone.Result == nil || intervalDone.Result.Sheet == nil {
+		t.Fatalf("interval job has no sheet result: %+v", intervalDone)
+	}
+	intervalSheet := *intervalDone.Result.Sheet
+	if intervalSheet.Params.Strategy != gen.SheetParamsStrategy("interval") {
+		t.Errorf("interval strategy = %q", intervalSheet.Params.Strategy)
+	}
+	if intervalSheet.Params.IntervalSeconds != 1 {
+		t.Errorf("intervalSeconds = %v, want 1", intervalSheet.Params.IntervalSeconds)
+	}
+	if len(intervalSheet.Tiles) < 1 {
+		t.Errorf("interval tiles = %d", len(intervalSheet.Tiles))
 	}
 
 	cancelRec := request(t, router, http.MethodDelete,

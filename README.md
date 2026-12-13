@@ -1,25 +1,27 @@
 # Contact Sheet Viewer
 
-按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 M1「可用」工程基线。
+按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 M2「完善」工程基线。
 
-当前已实现 M0 + M1 链路：
+当前已实现 M0 + M1 + M2 链路：
 
 - Go 本地服务：`/healthz`、`/v1/capabilities`、`/v1/session`
 - 本地媒体 Source 注册、ffprobe 探测、路径白名单、LRU 注册表
 - 打开方式：本地路径、系统文件选择器（上传到缓存）、页面拖拽（上传到缓存）
 - 原始媒体直放（`GET /v1/sources/{id}/stream`，支持 Range/ETag）
-- uniform contact sheet：FFmpeg 抽帧、Go 侧 JPEG 拼图、内容寻址缓存
+- contact sheet 采样：uniform / interval / scene / keyframe 四种策略，FFmpeg 抽帧、Go 侧 JPEG 拼图、内容寻址缓存
 - 异步拼图任务：未命中缓存返回 `202 + Job`，命中返回 `200 + Sheet`；任务进度、SSE、取消
 - 播放兜底：remux（`-c copy + faststart`）与 HLS fMP4 转码会话，硬件编码器探测与 `libx264` 回退
 - 能力协商：前端按 RFC 6381 上报容器/编解码能力，后端决定 `direct`/`remux`/`hls`/`native_image`/`unsupported`
 - 动图：GIF/APNG/WebP 以 `<img>` 原生循环播放
-- React 播放器与拼图网格：拖拽/选择文件/输入路径打开、播放、12 格拼图、当前格高亮、点击 seek、转码/HLS 播放、任务进度与取消
+- React 播放器与拼图网格：拖拽/选择文件/输入路径打开、播放、12 格首屏、当前格高亮、点击 seek、转码/HLS 播放、任务进度与取消
+- 审片交互：12/24/48/96 密度预设与列数调整、DPR 感知 tileWidth、悬停放大预览、逐帧与 §8.6 快捷键、单页 JPEG / 多页 zip 导出
+- HDR/alpha：probe 标记、HDR HLS tonemap 能力探测与无能力时的降级提示、alpha 转码丢失提示
 - OpenAPI 3.1 契约，生成 Go strict server 与 TypeScript React Query 客户端
 - 配置优先级、结构化日志、请求 ID、优雅关闭、Host/Origin 校验、Cookie 会话、CSRF、安全响应头
 - Go 单测、Vitest、Playwright 端到端、golangci-lint、ESLint、Prettier、TypeScript 检查
 - 单二进制构建，前端产物通过 `go:embed` 打入
 
-场景/关键帧采样、密度与悬停预览、逐帧、导出以及 Tauri/CLI 属于后续里程碑。
+Tauri 桌面壳、CLI 与可选服务端模式属于 M3 后续里程碑。
 
 ## 技术栈
 
@@ -159,7 +161,7 @@ task build
 | GET | `/v1/sources/{id}` | 查询已注册 Source 与 probe |
 | DELETE | `/v1/sources/{id}` | 注销 Source，不删除源文件 |
 | GET | `/v1/sources/{id}/stream` | 原始媒体直放，支持 Range/ETag |
-| POST | `/v1/sources/{id}/sheets` | 生成或复用 uniform 拼图；未命中返回 `202 + Job`，命中返回 `200 + Sheet` |
+| POST | `/v1/sources/{id}/sheets` | 生成或复用拼图（uniform/interval/scene/keyframe）；未命中返回 `202 + Job`，命中返回 `200 + Sheet` |
 | GET | `/v1/sheets/{assetId}` | 拼图元数据（tiles、sheets） |
 | GET | `/v1/assets/{assetId}` | 不可变 JPEG 资产，`Cache-Control: immutable` |
 | POST | `/v1/sources/{id}/playback` | 创建播放决策与会话，返回 `direct`/`remux`/`hls`/`native_image`/`unsupported` |

@@ -36,6 +36,8 @@ const (
 	sessionIdleTTL = 30 * time.Minute
 	playlistWait   = 8 * time.Second
 	segmentWait    = 5 * time.Second
+
+	hdrTonemapChain = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
 )
 
 var segmentPattern = regexp.MustCompile(`^seg_[0-9]{5}\.m4s$`)
@@ -73,6 +75,7 @@ type Service struct {
 	ffmpegPath  string
 	maxLongSide int
 	encoder     platform.H264Encoder
+	hdrTonemap  bool
 	now         func() time.Time
 
 	mu       sync.Mutex
@@ -84,7 +87,7 @@ type Service struct {
 }
 
 // New builds a playback service and cleans stale ephemeral session files.
-func New(store *cache.Store, ffmpegPath string, maxLongSide int, encoder platform.H264Encoder) *Service {
+func New(store *cache.Store, ffmpegPath string, maxLongSide int, encoder platform.H264Encoder, hdrTonemap bool) *Service {
 	if maxLongSide <= 0 {
 		maxLongSide = 1920
 	}
@@ -101,6 +104,7 @@ func New(store *cache.Store, ffmpegPath string, maxLongSide int, encoder platfor
 		ffmpegPath:  ffmpegPath,
 		maxLongSide: maxLongSide,
 		encoder:     encoder,
+		hdrTonemap:  hdrTonemap,
 		now:         time.Now,
 		sessions:    make(map[string]*Session),
 		ctx:         ctx,
@@ -128,6 +132,7 @@ func (s *Service) Create(ctx context.Context, source sources.Source, caps *Capab
 	if strategy == string(media.PlaybackHLS) && decision.Mode != media.PlaybackNativeImage {
 		decision = Decision{Mode: media.PlaybackHLS, Mime: hlsMime, Reason: "client requested transcoding"}
 	}
+	decision = describeTranscode(source.Probe.Video, decision, s.hdrTonemap)
 
 	switch decision.Mode {
 	case media.PlaybackNativeImage:
@@ -336,7 +341,7 @@ func (s *Service) createHLS(source sources.Source, decision Decision) (Session, 
 		return Session{}, err
 	}
 
-	cmd := exec.CommandContext(ctx, s.ffmpegPath, s.hlsArgs(source.Path)...)
+	cmd := exec.CommandContext(ctx, s.ffmpegPath, s.hlsArgs(source.Path, isHDRVideo(source.Probe.Video))...)
 	cmd.Dir = dir
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
@@ -379,17 +384,22 @@ func (s *Service) createHLS(source sources.Source, decision Decision) (Session, 
 	return *session, nil
 }
 
-func (s *Service) hlsArgs(input string) []string {
-	scale := fmt.Sprintf(
-		"scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,format=yuv420p",
+func (s *Service) hlsArgs(input string, hdr bool) []string {
+	filters := fmt.Sprintf(
+		"scale='min(%d,iw)':'min(%d,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos",
 		s.maxLongSide, s.maxLongSide,
 	)
+	if hdr && s.hdrTonemap {
+		filters += "," + hdrTonemapChain
+	} else {
+		filters += ",format=yuv420p"
+	}
 
 	args := []string{
 		"-hide_banner", "-v", "error", "-nostdin", "-y",
 		"-i", input,
 		"-map", "0:v:0", "-map", "0:a:0?",
-		"-vf", scale,
+		"-vf", filters,
 		"-c:v", s.encoder.Name,
 	}
 
@@ -410,6 +420,37 @@ func (s *Service) hlsArgs(input string) []string {
 	)
 
 	return args
+}
+
+func isHDRVideo(video *media.VideoStream) bool {
+	return video != nil && isHDR(video.ColorTransfer)
+}
+
+func describeTranscode(video *media.VideoStream, decision Decision, tonemap bool) Decision {
+	if decision.Mode != media.PlaybackHLS || video == nil {
+		return decision
+	}
+
+	var notes []string
+	if isHDR(video.ColorTransfer) {
+		if tonemap {
+			notes = append(notes, "HDR tone mapping applied")
+		} else {
+			notes = append(notes, "HDR tone mapping unavailable; colors may be inaccurate")
+		}
+	}
+	if video.HasAlpha {
+		notes = append(notes, "alpha channel is dropped by H.264 transcoding")
+	}
+	if len(notes) == 0 {
+		return decision
+	}
+	if decision.Reason == "" {
+		decision.Reason = strings.Join(notes, "; ")
+	} else {
+		decision.Reason += "; " + strings.Join(notes, "; ")
+	}
+	return decision
 }
 
 func (s *Service) lookup(id string) (*Session, bool) {

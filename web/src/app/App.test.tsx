@@ -47,6 +47,8 @@ const sheetBody = {
   params: {
     strategy: 'uniform',
     count: 12,
+    intervalSeconds: 2,
+    sceneThreshold: 0.3,
     tileWidth: 192,
     cols: 6,
     gap: 8,

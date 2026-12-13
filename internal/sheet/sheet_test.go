@@ -30,6 +30,14 @@ func TestParamsValidate(t *testing.T) {
 		t.Errorf("Gap = %d, want explicit 0 to survive validation", params.Gap)
 	}
 
+	for _, strategy := range []string{StrategyUniform, StrategyInterval, StrategyScene, StrategyKeyframe} {
+		candidate := DefaultParams()
+		candidate.Strategy = strategy
+		if err := candidate.Validate(500); err != nil {
+			t.Errorf("strategy %q: %v", strategy, err)
+		}
+	}
+
 	tooMany := DefaultParams()
 	tooMany.Count = 501
 	if err := tooMany.Validate(500); err == nil {
@@ -45,9 +53,132 @@ func TestParamsValidate(t *testing.T) {
 	}
 
 	badStrategy := DefaultParams()
-	badStrategy.Strategy = "scene"
+	badStrategy.Strategy = "bogus"
 	if err := badStrategy.Validate(500); err == nil {
 		t.Error("unsupported strategy should fail")
+	}
+
+	tooFast := DefaultParams()
+	tooFast.Strategy = StrategyInterval
+	tooFast.IntervalSeconds = 0.01
+	if err := tooFast.Validate(500); err == nil {
+		t.Error("interval below 0.1s should fail")
+	}
+
+	tooLowThreshold := DefaultParams()
+	tooLowThreshold.Strategy = StrategyScene
+	tooLowThreshold.SceneThreshold = 0.001
+	if err := tooLowThreshold.Validate(500); err == nil {
+		t.Error("scene threshold below 0.01 should fail")
+	}
+}
+
+func TestIntervalTimes(t *testing.T) {
+	tests := []struct {
+		name     string
+		duration float64
+		interval float64
+		count    int
+		want     []float64
+	}{
+		{name: "steps from zero", duration: 10, interval: 2, count: 24, want: []float64{0, 2, 4, 6, 8}},
+		{name: "count caps tiles", duration: 10, interval: 2, count: 3, want: []float64{0, 2, 4}},
+		{name: "single sample", duration: 1, interval: 5, count: 24, want: []float64{0}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := intervalTimes(test.duration, test.interval, test.count)
+			if len(got) != len(test.want) {
+				t.Fatalf("len = %d, want %d (%v)", len(got), len(test.want), got)
+			}
+			for index := range test.want {
+				if got[index] != test.want[index] {
+					t.Errorf("times[%d] = %v, want %v", index, got[index], test.want[index])
+				}
+			}
+		})
+	}
+}
+
+func TestPickEvenly(t *testing.T) {
+	values := []float64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
+	got := pickEvenly(values, 4)
+	want := []float64{0, 3, 6, 9}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("picked[%d] = %v, want %v", index, got[index], want[index])
+		}
+	}
+
+	all := pickEvenly(values, 20)
+	if len(all) != len(values) {
+		t.Errorf("len = %d, want %d when count exceeds values", len(all), len(values))
+	}
+
+	middle := pickEvenly(values, 1)
+	if len(middle) != 1 || middle[0] != 5 {
+		t.Errorf("single pick = %v, want [5]", middle)
+	}
+}
+
+func TestParseKeyframeTimes(t *testing.T) {
+	data := []byte(`{"frames":[
+		{"best_effort_timestamp_time":"2.0"},
+		{"best_effort_timestamp_time":"0.0"},
+		{"pts_time":"4.0"},
+		{"pkt_pts_time":"2.0"},
+		{"best_effort_timestamp_time":"N/A","pts_time":"6.0"},
+		{}
+	]}`)
+
+	got, err := parseKeyframeTimes(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []float64{0, 2, 4, 6}
+	if len(got) != len(want) {
+		t.Fatalf("times = %v, want %v", got, want)
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Errorf("times[%d] = %v, want %v", index, got[index], want[index])
+		}
+	}
+
+	if _, err := parseKeyframeTimes([]byte("not json")); err == nil {
+		t.Error("invalid JSON should fail")
+	}
+}
+
+func TestParseSceneTimestamp(t *testing.T) {
+	line := "[Parsed_showinfo_2 @ 000001] n:0 pts:123456 pts_time:5.125 duration:1"
+	got, ok := parseSceneTimestamp(line)
+	if !ok || got != 5.125 {
+		t.Fatalf("timestamp = %v, ok = %v", got, ok)
+	}
+	if _, ok := parseSceneTimestamp("frame= 12 fps=0.0"); ok {
+		t.Error("non-showinfo line should be ignored")
+	}
+}
+
+func TestCanonicalIncludesSamplingParams(t *testing.T) {
+	base := DefaultParams()
+	base.IntervalSeconds = 2
+	base.SceneThreshold = 0.3
+
+	interval := base
+	interval.Strategy = StrategyInterval
+	interval.IntervalSeconds = 5
+
+	scenes := base
+	scenes.Strategy = StrategyScene
+	scenes.SceneThreshold = 0.5
+
+	if string(base.Canonical()) == string(interval.Canonical()) {
+		t.Error("intervalSeconds should affect the cache key")
+	}
+	if string(base.Canonical()) == string(scenes.Canonical()) {
+		t.Error("sceneThreshold should affect the cache key")
 	}
 }
 

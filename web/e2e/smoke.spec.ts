@@ -14,7 +14,7 @@ test('renders the app shell and server capabilities', async ({ page }) => {
   await expect(page.getByTestId('contact-sheet')).toBeVisible();
   await expect(page.getByTestId('server-version')).toContainText('0.1.0');
   await expect(page.getByTestId('ffmpeg-status')).toBeVisible();
-  await expect(page.getByText('12 格 · uniform')).toBeVisible();
+  await expect(page.getByText('12 格 · 均匀')).toBeVisible();
 
   expect(consoleErrors).toEqual([]);
 });

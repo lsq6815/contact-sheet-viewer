@@ -30,3 +30,20 @@ func TestParseH264EncoderWithoutMatch(t *testing.T) {
 		t.Fatalf("encoder = %+v, want libx264 fallback", encoder)
 	}
 }
+
+func TestParseHDRTonemapRequiresBothFilters(t *testing.T) {
+	output := `
+ ..S zscale           V->V       Apply resizing, colorspace and bit depth conversion.
+ ..S tonemap          V->V       Conversion to/from different dynamic ranges.
+`
+	if !parseHDRTonemap(output) {
+		t.Error("zscale + tonemap should be detected")
+	}
+
+	if parseHDRTonemap(" ..S zscale V->V Apply resizing") {
+		t.Error("zscale without tonemap should not enable tone mapping")
+	}
+	if parseHDRTonemap(" ..S tonemap V->V Conversion") {
+		t.Error("tonemap without zscale should not enable tone mapping")
+	}
+}

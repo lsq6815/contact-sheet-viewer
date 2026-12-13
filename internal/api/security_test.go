@@ -36,7 +36,7 @@ func TestRejectsPathOutsideAllowedRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := sources.NewRegistry("", []string{allowed}, 32)
-	sheets := sheet.NewService(cacheStore, "", 4, 500)
+	sheets := sheet.NewService(cacheStore, "", "", 4, 500)
 	router := testRouterWithService(t, registry, sheets, cacheStore, platform.FFmpegInfo{})
 	cookies, csrf := startSession(t, router)
 
@@ -74,7 +74,7 @@ func TestFFmpegUnavailableReturnsProblem(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := sources.NewRegistry(ffprobe, []string{dir}, 32)
-	sheets := sheet.NewService(cacheStore, ffmpeg, 4, 500)
+	sheets := sheet.NewService(cacheStore, ffmpeg, ffprobe, 4, 500)
 
 	available := testRouterWithService(t, registry, sheets, cacheStore,
 		platform.FFmpegInfo{Available: true, Version: "test", FFmpegPath: ffmpeg, FFprobePath: ffprobe})
@@ -119,7 +119,7 @@ func TestCancelJobEmitsCancelledAndWritesNoSheet(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := sources.NewRegistry(ffprobe, []string{dir}, 32)
-	sheets := sheet.NewService(cacheStore, ffmpeg, 4, 500)
+	sheets := sheet.NewService(cacheStore, ffmpeg, ffprobe, 4, 500)
 	router := testRouterWithService(t, registry, sheets, cacheStore,
 		platform.FFmpegInfo{Available: true, Version: "test", FFmpegPath: ffmpeg, FFprobePath: ffprobe})
 	cookies, csrf := startSession(t, router)
@@ -176,7 +176,7 @@ func testRouterWithService(
 
 	jobManager := jobs.New(2)
 	t.Cleanup(jobManager.Close)
-	playbackService := playback.New(cacheStore, ffmpegInfo.FFmpegPath, 1920, platform.H264Encoder{Name: "libx264"})
+	playbackService := playback.New(cacheStore, ffmpegInfo.FFmpegPath, 1920, platform.H264Encoder{Name: "libx264"}, false)
 	t.Cleanup(playbackService.Close)
 
 	return NewRouter(

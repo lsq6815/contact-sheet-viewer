@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Contact Sheet Viewer 的可运行前后端应用，当前完成 M1「可用」并支持浏览器拖拽/文件选择上传。已实现 health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform contact sheet、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格。场景/关键帧采样、密度/悬停/逐帧/导出、Tauri/CLI/Docker 属于后续里程碑。
+Contact Sheet Viewer 的可运行前后端应用，当前完成 M2「完善」并支持浏览器拖拽/文件选择上传。已实现 health / capabilities / session、Source 路径注册与 ffprobe 探测、multipart 上传与流式落盘、原始媒体直放、uniform/interval/scene/keyframe 四种采样、内容寻址缓存、异步 jobs/SSE/取消、remux/HLS 转码、动图原生播放、能力协商、React 播放器与拼图网格、密度/列数控制、悬停预览、逐帧与快捷键、单页/多页导出、HDR tonemap/alpha 提示。Tauri/CLI/Docker 与服务端模式属于 M3 后续里程碑。
 
 - 架构与边界：`docs/ARCHITECTURE.md`
 - 安装、配置与命令：`README.md`
@@ -38,7 +38,7 @@ internal/media/       ffprobe 调用、探测模型与播放建议
 internal/platform/    FFmpeg/编码器发现、打开浏览器
 internal/playback/    播放决策、remux、HLS 会话与清理
 internal/session/     内存会话与 CSRF
-internal/sheet/       uniform 采样、抽帧、JPEG 拼图与分页
+internal/sheet/       四种采样策略、抽帧、JPEG 拼图与分页
 internal/sources/     路径校验、指纹、LRU Source 注册表
 internal/uploads/     浏览器上传流式落盘、文件名清洗与清理
 internal/webui/       go:embed 前端产物与 SPA fallback
@@ -57,7 +57,7 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 | `task test` | Go 单测 + Vitest |
 | `task build` | 构建前端、同步 embed 目录、编译 `dist/csviewer(.exe)` |
 | `task smoke` | 启动二进制并校验 health / session / capabilities / 内嵌 UI |
-| `task e2e` | Playwright 打开本地 MP4，断言拼图、播放与点击 seek |
+| `task e2e` | Playwright 覆盖拼图/播放/seek 与 M2 采样、密度、悬停、逐帧、导出、HDR/alpha |
 | `task ci` | gen + lint + test + build + smoke + e2e |
 
 ## 开发规则
@@ -82,6 +82,7 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 - 服务端状态使用 TanStack Query；高频播放器状态使用 Zustand。
 - API 调用使用生成的客户端与 `web/src/lib/api/http.ts` 的 `customFetch`，它会带上 Cookie、CSRF 与响应包装。
 - 样式使用 Tailwind CSS；保持深色、紧凑的审片工具风格。
+- 拼图参数、悬停/导出与逐帧/快捷键逻辑放在 `web/src/lib/contact-sheet` 与 `web/src/features/*` 的纯函数或 hook 中，并用 Vitest 覆盖。
 - 页面不得产生 console error；Playwright 冒烟会检查。
 
 ### 测试与质量
@@ -93,7 +94,7 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 
 ### 范围
 
-- 未经明确要求，不要实现场景/关键帧采样、密度/悬停/逐帧/导出、Tauri、CLI 或 Docker；这些属于后续里程碑。路径注册、上传、探测、直放、uniform 拼图、jobs/SSE/取消、remux/HLS 与动图已经实现。
+- 未经明确要求，不要实现 Tauri、CLI、Docker 或服务端模式；这些属于 M3。路径注册、上传、探测、直放、四种采样、密度/悬停/逐帧/导出、jobs/SSE/取消、remux/HLS、动图与 HDR/alpha 处理已经实现。
 - 拼图是异步任务：命中缓存返回 200 + Sheet；未命中提交 job 并返回 202，前端通过轮询或 SSE 获取进度与结果。同类同 Source 任务由 jobs 队列串行执行。
 - 本地文件访问必须经过 `internal/sources` 的允许根目录校验；不要新增绕过白名单的文件读取路径。只有服务端自写的上传副本（`internal/uploads`）可以通过 `RegisterStored` 跳过白名单。
 - 不要修改 `docs/ARCHITECTURE.md` 作为实现取巧手段；架构变化先讨论并单独更新文档。

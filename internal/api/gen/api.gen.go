@@ -35,12 +35,21 @@ func (e CreateSheetRequestFormat) Valid() bool {
 
 // Defines values for CreateSheetRequestStrategy.
 const (
-	CreateSheetRequestStrategyUniform CreateSheetRequestStrategy = "uniform"
+	CreateSheetRequestStrategyInterval CreateSheetRequestStrategy = "interval"
+	CreateSheetRequestStrategyKeyframe CreateSheetRequestStrategy = "keyframe"
+	CreateSheetRequestStrategyScene    CreateSheetRequestStrategy = "scene"
+	CreateSheetRequestStrategyUniform  CreateSheetRequestStrategy = "uniform"
 )
 
 // Valid indicates whether the value is a known member of the CreateSheetRequestStrategy enum.
 func (e CreateSheetRequestStrategy) Valid() bool {
 	switch e {
+	case CreateSheetRequestStrategyInterval:
+		return true
+	case CreateSheetRequestStrategyKeyframe:
+		return true
+	case CreateSheetRequestStrategyScene:
+		return true
 	case CreateSheetRequestStrategyUniform:
 		return true
 	default:
@@ -203,12 +212,21 @@ func (e SheetParamsFormat) Valid() bool {
 
 // Defines values for SheetParamsStrategy.
 const (
-	SheetParamsStrategyUniform SheetParamsStrategy = "uniform"
+	SheetParamsStrategyInterval SheetParamsStrategy = "interval"
+	SheetParamsStrategyKeyframe SheetParamsStrategy = "keyframe"
+	SheetParamsStrategyScene    SheetParamsStrategy = "scene"
+	SheetParamsStrategyUniform  SheetParamsStrategy = "uniform"
 )
 
 // Valid indicates whether the value is a known member of the SheetParamsStrategy enum.
 func (e SheetParamsStrategy) Valid() bool {
 	switch e {
+	case SheetParamsStrategyInterval:
+		return true
+	case SheetParamsStrategyKeyframe:
+		return true
+	case SheetParamsStrategyScene:
+		return true
 	case SheetParamsStrategyUniform:
 		return true
 	default:
@@ -234,11 +252,19 @@ type Capabilities struct {
 
 // CreateSheetRequest defines model for CreateSheetRequest.
 type CreateSheetRequest struct {
-	Cols      *int32                      `json:"cols,omitempty"`
-	Count     *int32                      `json:"count,omitempty"`
-	Format    *CreateSheetRequestFormat   `json:"format,omitempty"`
-	Gap       *int32                      `json:"gap,omitempty"`
-	Quality   *int32                      `json:"quality,omitempty"`
+	Cols   *int32                    `json:"cols,omitempty"`
+	Count  *int32                    `json:"count,omitempty"`
+	Format *CreateSheetRequestFormat `json:"format,omitempty"`
+	Gap    *int32                    `json:"gap,omitempty"`
+
+	// IntervalSeconds Seconds between samples for the `interval` strategy.
+	IntervalSeconds *float64 `json:"intervalSeconds,omitempty"`
+	Quality         *int32   `json:"quality,omitempty"`
+
+	// SceneThreshold Scene-change score threshold for the `scene` strategy.
+	SceneThreshold *float64 `json:"sceneThreshold,omitempty"`
+
+	// Strategy Sampling strategy. `count` is the maximum number of tiles for every strategy.
 	Strategy  *CreateSheetRequestStrategy `json:"strategy,omitempty"`
 	TileWidth *int32                      `json:"tileWidth,omitempty"`
 }
@@ -246,7 +272,7 @@ type CreateSheetRequest struct {
 // CreateSheetRequestFormat defines model for CreateSheetRequest.Format.
 type CreateSheetRequestFormat string
 
-// CreateSheetRequestStrategy defines model for CreateSheetRequest.Strategy.
+// CreateSheetRequestStrategy Sampling strategy. `count` is the maximum number of tiles for every strategy.
 type CreateSheetRequestStrategy string
 
 // CreateSourceRequest defines model for CreateSourceRequest.
@@ -394,13 +420,15 @@ type SheetImage struct {
 
 // SheetParams defines model for SheetParams.
 type SheetParams struct {
-	Cols      int32               `json:"cols"`
-	Count     int32               `json:"count"`
-	Format    SheetParamsFormat   `json:"format"`
-	Gap       int32               `json:"gap"`
-	Quality   int32               `json:"quality"`
-	Strategy  SheetParamsStrategy `json:"strategy"`
-	TileWidth int32               `json:"tileWidth"`
+	Cols            int32               `json:"cols"`
+	Count           int32               `json:"count"`
+	Format          SheetParamsFormat   `json:"format"`
+	Gap             int32               `json:"gap"`
+	IntervalSeconds float64             `json:"intervalSeconds"`
+	Quality         int32               `json:"quality"`
+	SceneThreshold  float64             `json:"sceneThreshold"`
+	Strategy        SheetParamsStrategy `json:"strategy"`
+	TileWidth       int32               `json:"tileWidth"`
 }
 
 // SheetParamsFormat defines model for SheetParams.Format.
@@ -557,7 +585,7 @@ type ServerInterface interface {
 	// CreatePlayback Create a playback session for a source
 	// (POST /v1/sources/{sourceId}/playback)
 	CreatePlayback(w http.ResponseWriter, r *http.Request, sourceId SourceId)
-	// CreateSheet Generate or reuse a uniform contact sheet
+	// CreateSheet Generate or reuse a contact sheet
 	// (POST /v1/sources/{sourceId}/sheets)
 	CreateSheet(w http.ResponseWriter, r *http.Request, sourceId SourceId)
 	// GetSourceStream Stream the original media file
@@ -661,7 +689,7 @@ func (_ Unimplemented) CreatePlayback(w http.ResponseWriter, r *http.Request, so
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateSheet Generate or reuse a uniform contact sheet
+// CreateSheet Generate or reuse a contact sheet
 // (POST /v1/sources/{sourceId}/sheets)
 func (_ Unimplemented) CreateSheet(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -2754,7 +2782,7 @@ type StrictServerInterface interface {
 	// CreatePlayback Create a playback session for a source
 	// (POST /v1/sources/{sourceId}/playback)
 	CreatePlayback(ctx context.Context, request CreatePlaybackRequestObject) (CreatePlaybackResponseObject, error)
-	// CreateSheet Generate or reuse a uniform contact sheet
+	// CreateSheet Generate or reuse a contact sheet
 	// (POST /v1/sources/{sourceId}/sheets)
 	CreateSheet(ctx context.Context, request CreateSheetRequestObject) (CreateSheetResponseObject, error)
 	// GetSourceStream Stream the original media file

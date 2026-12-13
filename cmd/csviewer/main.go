@@ -64,6 +64,9 @@ func run(args []string) error {
 	}))
 
 	ffmpeg := platform.DiscoverFFmpeg(cfg.FFmpegPath, cfg.FFprobePath)
+	tonemapCtx, tonemapCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ffmpeg.HDRTonemap = platform.DetectHDRTonemap(tonemapCtx, ffmpeg.FFmpegPath)
+	tonemapCancel()
 	sessions := session.NewStore(12 * time.Hour)
 
 	cacheStore, err := cache.New(cfg.CacheDir)
@@ -75,14 +78,14 @@ func run(args []string) error {
 		logger.Warn("clean up stale uploads failed", "error", err)
 	}
 	registry := sources.NewRegistry(ffmpeg.FFprobePath, cfg.AllowRoots, 32)
-	sheets := sheet.NewService(cacheStore, ffmpeg.FFmpegPath, cfg.ExtractWorkers, cfg.MaxTiles)
+	sheets := sheet.NewService(cacheStore, ffmpeg.FFmpegPath, ffmpeg.FFprobePath, cfg.ExtractWorkers, cfg.MaxTiles)
 	jobManager := jobs.New(min(4, runtime.NumCPU()))
 	defer jobManager.Close()
 
 	encoderCtx, encoderCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	encoder := platform.DetectH264Encoder(encoderCtx, ffmpeg.FFmpegPath)
 	encoderCancel()
-	playbackService := playback.New(cacheStore, ffmpeg.FFmpegPath, cfg.MaxTranscodeLongSide, encoder)
+	playbackService := playback.New(cacheStore, ffmpeg.FFmpegPath, cfg.MaxTranscodeLongSide, encoder, ffmpeg.HDRTonemap)
 	defer playbackService.Close()
 
 	handler := api.NewRouter(cfg, ffmpeg, sessions, registry, sheets, jobManager, playbackService, logger)

@@ -57,10 +57,10 @@ func TestPlaybackRemuxAndHLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := sources.NewRegistry(ffprobe, []string{dir}, 32)
-	sheets := sheet.NewService(cacheStore, ffmpeg, 4, 500)
+	sheets := sheet.NewService(cacheStore, ffmpeg, ffprobe, 4, 500)
 	jobManager := jobs.New(2)
 	t.Cleanup(jobManager.Close)
-	playbackService := playback.New(cacheStore, ffmpeg, 1920, platform.H264Encoder{Name: "libx264"})
+	playbackService := playback.New(cacheStore, ffmpeg, 1920, platform.H264Encoder{Name: "libx264"}, false)
 	t.Cleanup(playbackService.Close)
 	router := NewRouter(
 		config.Config{

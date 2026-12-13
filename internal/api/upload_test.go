@@ -144,10 +144,10 @@ func uploadRouter(t *testing.T, ffmpeg, ffprobe, cacheDir string) http.Handler {
 	}
 	allowed := t.TempDir()
 	registry := sources.NewRegistry(ffprobe, []string{allowed}, 32)
-	sheets := sheet.NewService(cacheStore, ffmpeg, 4, 500)
+	sheets := sheet.NewService(cacheStore, ffmpeg, ffprobe, 4, 500)
 	jobManager := jobs.New(2)
 	t.Cleanup(jobManager.Close)
-	playbackService := playback.New(cacheStore, ffmpeg, 1920, platform.H264Encoder{Name: "libx264"})
+	playbackService := playback.New(cacheStore, ffmpeg, 1920, platform.H264Encoder{Name: "libx264"}, false)
 	t.Cleanup(playbackService.Close)
 
 	return NewRouter(

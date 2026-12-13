@@ -65,6 +65,11 @@ func (s *Server) GetHealth(context.Context, gen.GetHealthRequestObject) (gen.Get
 }
 
 func (s *Server) GetCapabilities(context.Context, gen.GetCapabilitiesRequestObject) (gen.GetCapabilitiesResponseObject, error) {
+	features := []string{"health", "capabilities", "session", "sources", "uploads", "stream", "sheets", "sheet-jobs", "sheet-interval", "sheet-scene", "sheet-keyframe", "jobs", "assets", "playback", "remux", "hls"}
+	if s.ffmpeg.HDRTonemap {
+		features = append(features, "hdr-tonemap")
+	}
+
 	return gen.GetCapabilities200JSONResponse{
 		ServerVersion: s.cfg.Version,
 		GoVersion:     runtime.Version(),
@@ -72,7 +77,7 @@ func (s *Server) GetCapabilities(context.Context, gen.GetCapabilitiesRequestObje
 			Available: s.ffmpeg.Available,
 			Version:   s.ffmpeg.Version,
 		},
-		Features: []string{"health", "capabilities", "session", "sources", "uploads", "stream", "sheets", "sheet-jobs", "jobs", "assets", "playback", "remux", "hls"},
+		Features: features,
 		Limits: gen.Limits{
 			MaxTiles:       int32(s.cfg.MaxTiles),
 			MaxUploadBytes: s.cfg.MaxUploadBytes(),
@@ -189,6 +194,12 @@ func (s *Server) CreateSheet(ctx context.Context, request gen.CreateSheetRequest
 		}
 		if body.Count != nil {
 			params.Count = int(*body.Count)
+		}
+		if body.IntervalSeconds != nil {
+			params.IntervalSeconds = *body.IntervalSeconds
+		}
+		if body.SceneThreshold != nil {
+			params.SceneThreshold = *body.SceneThreshold
 		}
 		if body.TileWidth != nil {
 			params.TileWidth = int(*body.TileWidth)
@@ -470,13 +481,15 @@ func toAPIProbe(probe media.Probe) gen.Probe {
 
 func toAPISheet(result sheet.Sheet) gen.Sheet {
 	params := gen.SheetParams{
-		Strategy:  gen.SheetParamsStrategy(result.Params.Strategy),
-		Count:     int32(result.Params.Count),
-		TileWidth: int32(result.Params.TileWidth),
-		Cols:      int32(result.Params.Cols),
-		Gap:       int32(result.Params.Gap),
-		Format:    gen.SheetParamsFormat(result.Params.Format),
-		Quality:   int32(result.Params.Quality),
+		Strategy:        gen.SheetParamsStrategy(result.Params.Strategy),
+		Count:           int32(result.Params.Count),
+		IntervalSeconds: result.Params.IntervalSeconds,
+		SceneThreshold:  result.Params.SceneThreshold,
+		TileWidth:       int32(result.Params.TileWidth),
+		Cols:            int32(result.Params.Cols),
+		Gap:             int32(result.Params.Gap),
+		Format:          gen.SheetParamsFormat(result.Params.Format),
+		Quality:         int32(result.Params.Quality),
 	}
 
 	pages := make([]gen.SheetImage, 0, len(result.Pages))

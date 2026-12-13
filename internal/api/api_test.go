@@ -29,10 +29,10 @@ func testRouter(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	registry := sources.NewRegistry("", []string{t.TempDir()}, 32)
-	sheets := sheet.NewService(cacheStore, "", 4, 500)
+	sheets := sheet.NewService(cacheStore, "", "", 4, 500)
 	jobManager := jobs.New(2)
 	t.Cleanup(jobManager.Close)
-	playbackService := playback.New(cacheStore, "", 1920, platform.H264Encoder{Name: "libx264"})
+	playbackService := playback.New(cacheStore, "", 1920, platform.H264Encoder{Name: "libx264"}, false)
 	t.Cleanup(playbackService.Close)
 
 	return NewRouter(

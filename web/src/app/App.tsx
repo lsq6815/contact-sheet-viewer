@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, FormEvent } from 'react';
-import { Film, FolderOpen, Grid2X2, Pause, Play, Server, Upload } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Film,
+  FolderOpen,
+  Grid2X2,
+  Maximize,
+  Pause,
+  Play,
+  Server,
+  Upload,
+} from 'lucide-react';
 
 import {
   useCancelJob,
@@ -16,10 +28,28 @@ import {
   type Tile,
 } from '../lib/api/generated';
 import { ApiError, setCsrfToken } from '../lib/api/http';
+import {
+  COLS_MAX,
+  COLS_MIN,
+  DENSITY_PRESETS,
+  defaultSheetOptions,
+  nextDensity,
+  optionsKey,
+  strategyLabel,
+  tileWidthForDpr,
+  toCreateSheetRequest,
+} from '../lib/contact-sheet/options';
+import type { SheetOptions, SheetStrategy } from '../lib/contact-sheet/options';
 import { findTileIndex, formatTimecode } from '../lib/format/timecode';
 import { usePlayerStore } from '../stores/player';
+import { downloadSheet } from '../features/contact-sheet/export';
+import { HoverPreview } from '../features/contact-sheet/HoverPreview';
+import type { HoverTarget } from '../features/contact-sheet/hover';
+import { hdrBadge, videoHints } from '../features/player/hints';
 import { PlaybackSurface } from '../features/player/PlaybackSurface';
+import { endTime, frameNumber, frameStepTime, seekByTime } from '../features/player/seek';
 import { usePlayback } from '../features/player/usePlayback';
+import { usePlayerHotkeys } from '../features/player/usePlayerHotkeys';
 
 export function App() {
   const session = useGetSession();
@@ -42,6 +72,17 @@ export function App() {
   const dragDepth = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const lastRequestKey = useRef('');
+  const [sheetOptions, setSheetOptions] = useState<SheetOptions>(() =>
+    defaultSheetOptions(tileWidthForDpr(window.devicePixelRatio)),
+  );
+  const [colsDraft, setColsDraft] = useState(6);
+  const [intervalDraft, setIntervalDraft] = useState('2');
+  const [thresholdDraft, setThresholdDraft] = useState('0.3');
+  const [hover, setHover] = useState<HoverTarget>();
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string>();
 
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const currentTime = usePlayerStore((state) => state.currentTime);
@@ -150,8 +191,52 @@ export function App() {
     createSource.isPending || createUpload.isPending || createSheet.isPending || jobRunning;
   const error = createSource.error ?? createUpload.error ?? createSheet.error;
   const nativeImage = playback.session?.mode === 'native_image';
+  const fps = source?.probe.video?.fps ?? 0;
+  const hints = videoHints(source?.probe.video);
+  const hdrHint = hdrBadge(capabilitiesBody?.features.includes('hdr-tonemap') ?? false);
   const activeIndex =
     sheet && playback.session && !nativeImage ? findTileIndex(sheet.tiles, currentTime) : -1;
+
+  useEffect(() => {
+    setColsDraft(sheetOptions.cols);
+  }, [sheetOptions.cols]);
+
+  useEffect(() => {
+    setIntervalDraft(String(sheetOptions.intervalSeconds));
+  }, [sheetOptions.intervalSeconds]);
+
+  useEffect(() => {
+    setThresholdDraft(String(sheetOptions.sceneThreshold));
+  }, [sheetOptions.sceneThreshold]);
+
+  useEffect(() => {
+    function handleResize() {
+      const tileWidth = tileWidthForDpr(window.devicePixelRatio);
+      setSheetOptions((previous) =>
+        previous.tileWidth === tileWidth ? previous : { ...previous, tileWidth },
+      );
+    }
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!source || busy) {
+      return;
+    }
+    const key = `${source.id}:${optionsKey(sheetOptions)}`;
+    if (lastRequestKey.current === key) {
+      return;
+    }
+    lastRequestKey.current = key;
+    createSheet.mutate({ sourceId: source.id, data: toCreateSheetRequest(sheetOptions) });
+  }, [source, sheetOptions, busy, createSheet]);
+
+  useEffect(() => {
+    setHover(undefined);
+  }, [sheet]);
 
   function handleOpen(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -171,12 +256,54 @@ export function App() {
     setJobId(undefined);
     setJobError(undefined);
     setLocalError(undefined);
+    setExportError(undefined);
+    setHover(undefined);
+    lastRequestKey.current = '';
   }
 
   function startSource(next: Source) {
     beginOpen();
+    setSheetOptions(defaultSheetOptions(tileWidthForDpr(window.devicePixelRatio)));
     setSource(next);
-    createSheet.mutate({ sourceId: next.id, data: { count: 12 } });
+  }
+
+  function updateSheetOptions(patch: Partial<SheetOptions>) {
+    setSheetOptions((previous) => ({ ...previous, ...patch }));
+  }
+
+  function commitCols() {
+    const value = Math.min(Math.max(Math.round(colsDraft), COLS_MIN), COLS_MAX);
+    setColsDraft(value);
+    updateSheetOptions({ cols: value });
+  }
+
+  function commitInterval() {
+    const parsed = Number.parseFloat(intervalDraft);
+    const value = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0.1), 3600) : 2;
+    setIntervalDraft(String(value));
+    updateSheetOptions({ intervalSeconds: value });
+  }
+
+  function commitThreshold() {
+    const parsed = Number.parseFloat(thresholdDraft);
+    const value = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0.01), 1) : 0.3;
+    setThresholdDraft(String(value));
+    updateSheetOptions({ sceneThreshold: value });
+  }
+
+  async function exportSheet() {
+    if (!sheet || !source || sheet.sheets.length === 0) {
+      return;
+    }
+    setExporting(true);
+    setExportError(undefined);
+    try {
+      await downloadSheet(sheet, source.name);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : '导出拼图失败。');
+    } finally {
+      setExporting(false);
+    }
   }
 
   function handleFile(file: File) {
@@ -263,11 +390,11 @@ export function App() {
     }
   }
 
-  function seekTo(tile: Tile) {
-    if (nativeImage) {
-      return;
-    }
-    setCurrentTime(tile.time);
+  function pausePlayback() {
+    videoRef.current?.pause();
+  }
+
+  function setVideoTime(target: number) {
     const video = videoRef.current;
     if (!video) {
       return;
@@ -275,7 +402,8 @@ export function App() {
 
     const apply = () => {
       try {
-        video.currentTime = tile.time;
+        video.currentTime = target;
+        setCurrentTime(target);
       } catch {
         // The media element may not be seekable yet; retry after metadata.
       }
@@ -287,6 +415,80 @@ export function App() {
       video.addEventListener('loadedmetadata', apply, { once: true });
     }
   }
+
+  function stepFrame(direction: -1 | 1) {
+    const video = videoRef.current;
+    if (!video || nativeImage) {
+      return;
+    }
+    if (!video.paused) {
+      video.pause();
+    }
+    const total = duration || video.duration || source?.probe.durationSeconds || 0;
+    setVideoTime(frameStepTime(video.currentTime, fps, direction, total));
+  }
+
+  function seekBy(seconds: number) {
+    const video = videoRef.current;
+    if (!video || nativeImage) {
+      return;
+    }
+    const total = duration || video.duration || source?.probe.durationSeconds || 0;
+    setVideoTime(seekByTime(video.currentTime, seconds, total));
+  }
+
+  function seekEdge(edge: 'start' | 'end') {
+    const video = videoRef.current;
+    if (!video || nativeImage) {
+      return;
+    }
+    if (edge === 'start') {
+      setVideoTime(0);
+      return;
+    }
+    const total = duration || video.duration || source?.probe.durationSeconds || 0;
+    setVideoTime(endTime(total));
+  }
+
+  function focusSheet() {
+    sheetRef.current?.focus();
+  }
+
+  function toggleFullscreen() {
+    const video = videoRef.current;
+    if (!video?.requestFullscreen) {
+      return;
+    }
+    void video.requestFullscreen().catch(() => undefined);
+  }
+
+  function changeDensity(direction: -1 | 1) {
+    if (!source) {
+      return;
+    }
+    updateSheetOptions({ count: nextDensity(sheetOptions.count, direction) });
+  }
+
+  function seekTo(tile: Tile) {
+    if (nativeImage) {
+      return;
+    }
+    setVideoTime(tile.time);
+  }
+
+  usePlayerHotkeys({
+    enabled: Boolean(source),
+    onTogglePlayback: () => {
+      void togglePlayback();
+    },
+    onPause: pausePlayback,
+    onFrameStep: stepFrame,
+    onSeekBy: seekBy,
+    onSeekEdge: seekEdge,
+    onFocusSheet: focusSheet,
+    onFullscreen: toggleFullscreen,
+    onDensityChange: changeDensity,
+  });
 
   return (
     <div
@@ -318,7 +520,7 @@ export function App() {
           </div>
         </div>
         <span className="rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-400">
-          M1
+          M2
         </span>
       </header>
 
@@ -385,13 +587,13 @@ export function App() {
         </div>
       ) : null}
 
-      {error || jobError || localError || playback.error ? (
+      {error || jobError || localError || playback.error || exportError ? (
         <div
           role="alert"
           data-testid="error-banner"
           className="mx-6 mt-4 rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300"
         >
-          {jobError ?? localError ?? playback.error ?? describeError(error)}
+          {jobError ?? localError ?? exportError ?? playback.error ?? describeError(error)}
         </div>
       ) : null}
 
@@ -463,9 +665,56 @@ export function App() {
                   )}
                   {isPlaying ? '暂停' : '播放'}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => stepFrame(-1)}
+                  disabled={!source || !playback.session || nativeImage}
+                  data-testid="frame-back"
+                  aria-label="上一帧"
+                  title="上一帧（←，VFR 下为近似）"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-700 text-zinc-300 transition hover:border-emerald-600 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepFrame(1)}
+                  disabled={!source || !playback.session || nativeImage}
+                  data-testid="frame-forward"
+                  aria-label="下一帧"
+                  title="下一帧（→，VFR 下为近似）"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-700 text-zinc-300 transition hover:border-emerald-600 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
                 <span data-testid="timecode" className="font-mono text-xs text-zinc-400">
                   {formatTimecode(currentTime)} / {formatTimecode(duration)}
                 </span>
+                <span
+                  data-testid="frame-number"
+                  className="font-mono text-xs text-zinc-500"
+                  title="VFR 下为近似帧号"
+                >
+                  帧 {frameNumber(currentTime, fps)}
+                </span>
+                {hints.hdr ? (
+                  <span
+                    data-testid="hdr-badge"
+                    title={hdrHint.title}
+                    className="rounded border border-amber-800 bg-amber-950/50 px-2 py-1 text-xs text-amber-300"
+                  >
+                    {hdrHint.label}
+                  </span>
+                ) : null}
+                {hints.alpha ? (
+                  <span
+                    data-testid="alpha-badge"
+                    title="H.264 转码会丢失透明通道"
+                    className="rounded border border-sky-800 bg-sky-950/50 px-2 py-1 text-xs text-sky-300"
+                  >
+                    Alpha · 转码丢失
+                  </span>
+                ) : null}
               </>
             )}
             {source?.probe.video ? (
@@ -474,22 +723,154 @@ export function App() {
                 {source.probe.video.codec.toUpperCase()} · {source.probe.video.fps.toFixed(2)} fps
               </span>
             ) : null}
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              disabled={!source || !playback.session || nativeImage}
+              data-testid="fullscreen"
+              aria-label="全屏"
+              title="全屏（F）"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-700 text-zinc-300 transition hover:border-emerald-600 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Maximize className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
         </section>
 
         <section
+          ref={sheetRef}
+          tabIndex={-1}
           aria-label="Contact sheet"
           data-testid="contact-sheet"
-          className="rounded-xl border border-zinc-800 bg-zinc-900/60"
+          className="rounded-xl border border-zinc-800 bg-zinc-900/60 outline-none"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
             <h2 className="flex items-center gap-2 text-sm font-medium">
               <Grid2X2 className="h-4 w-4" aria-hidden="true" />
               Contact Sheet
             </h2>
-            <span className="text-xs text-zinc-500">
-              {sheet ? `${sheet.tiles.length} 格` : '12 格 · uniform'}
+            <span data-testid="sheet-summary" className="text-xs text-zinc-500">
+              {sheet
+                ? `${sheet.tiles.length} 格 · ${strategyLabel(sheet.params.strategy)}`
+                : `${sheetOptions.count} 格 · ${strategyLabel(sheetOptions.strategy)}`}
             </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 px-4 py-2 text-xs text-zinc-400">
+            <label className="flex items-center gap-1">
+              采样
+              <select
+                data-testid="strategy-select"
+                aria-label="采样方式"
+                value={sheetOptions.strategy}
+                onChange={(event) =>
+                  updateSheetOptions({ strategy: event.target.value as SheetStrategy })
+                }
+                className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200 outline-none focus:border-emerald-500"
+              >
+                <option value="uniform">均匀</option>
+                <option value="interval">固定间隔</option>
+                <option value="scene">场景切换</option>
+                <option value="keyframe">关键帧</option>
+              </select>
+            </label>
+
+            {sheetOptions.strategy === 'interval' ? (
+              <label className="flex items-center gap-1">
+                间隔
+                <input
+                  data-testid="interval-input"
+                  aria-label="采样间隔（秒）"
+                  type="number"
+                  min={0.1}
+                  max={3600}
+                  step={0.1}
+                  value={intervalDraft}
+                  onChange={(event) => setIntervalDraft(event.target.value)}
+                  onBlur={commitInterval}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      commitInterval();
+                    }
+                  }}
+                  className="w-16 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-zinc-200 outline-none focus:border-emerald-500"
+                />
+                秒
+              </label>
+            ) : null}
+
+            {sheetOptions.strategy === 'scene' ? (
+              <label className="flex items-center gap-1">
+                阈值
+                <input
+                  data-testid="scene-threshold"
+                  aria-label="场景阈值"
+                  type="number"
+                  min={0.01}
+                  max={1}
+                  step={0.05}
+                  value={thresholdDraft}
+                  onChange={(event) => setThresholdDraft(event.target.value)}
+                  onBlur={commitThreshold}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      commitThreshold();
+                    }
+                  }}
+                  className="w-16 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-zinc-200 outline-none focus:border-emerald-500"
+                />
+              </label>
+            ) : null}
+
+            <div role="group" aria-label="密度" className="flex items-center gap-1">
+              {DENSITY_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  data-testid={`density-${preset}`}
+                  aria-pressed={sheetOptions.count === preset}
+                  onClick={() => updateSheetOptions({ count: preset })}
+                  className={`rounded border px-2 py-1 font-mono transition ${
+                    sheetOptions.count === preset
+                      ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
+                      : 'border-zinc-700 text-zinc-400 hover:border-emerald-700 hover:text-emerald-300'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <label className="flex items-center gap-1">
+              列数
+              <input
+                data-testid="cols-input"
+                aria-label="列数"
+                type="range"
+                min={COLS_MIN}
+                max={COLS_MAX}
+                value={colsDraft}
+                onChange={(event) => setColsDraft(Number(event.target.value))}
+                onPointerUp={commitCols}
+                onKeyUp={commitCols}
+                onBlur={commitCols}
+                className="w-20 accent-emerald-500"
+              />
+              <span className="font-mono text-zinc-500">{colsDraft}</span>
+            </label>
+
+            <button
+              type="button"
+              data-testid="export-sheet"
+              disabled={!sheet || sheet.sheets.length === 0 || exporting}
+              onClick={() => {
+                void exportSheet();
+              }}
+              className="ml-auto inline-flex items-center gap-1 rounded border border-zinc-700 px-2 py-1 text-zinc-300 transition hover:border-emerald-600 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              {exporting ? '导出中…' : '导出'}
+            </button>
           </div>
 
           <div className="p-4">
@@ -568,6 +949,23 @@ export function App() {
                             aria-label={`跳转到 ${formatTimecode(tile.time)}`}
                             aria-pressed={active}
                             onClick={() => seekTo(tile)}
+                            onPointerEnter={(event) =>
+                              setHover({
+                                tile,
+                                page,
+                                x: event.clientX,
+                                y: event.clientY,
+                              })
+                            }
+                            onPointerMove={(event) =>
+                              setHover({
+                                tile,
+                                page,
+                                x: event.clientX,
+                                y: event.clientY,
+                              })
+                            }
+                            onPointerLeave={() => setHover(undefined)}
                             className={`absolute rounded-[2px] border-2 transition ${
                               active
                                 ? 'border-emerald-400 bg-emerald-400/20'
@@ -640,6 +1038,8 @@ export function App() {
           </dl>
         )}
       </aside>
+
+      <HoverPreview target={hover} />
     </div>
   );
 }
@@ -650,6 +1050,8 @@ function phaseLabel(phase: string): string {
       return '排队中';
     case 'start':
       return '准备中';
+    case 'detect':
+      return '场景检测';
     case 'extract':
       return '抽帧';
     case 'compose':
