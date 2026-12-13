@@ -61,7 +61,17 @@ test('keeps the review UI usable in a 393x873 mobile viewport', async ({ page },
   await expectNoPageOverflow();
 
   await page.getByTestId('file-input').setInputFiles(fixture);
-  await expect(page.getByTestId('tile')).toHaveCount(12, { timeout: 5_000 });
+  await expect(page.getByTestId('tile')).toHaveCount(12, { timeout: 15_000 });
+  await expectNoPageOverflow();
+
+  await page.getByTestId('cols-input').focus();
+  await page.keyboard.press('End');
+  const scroller = page.getByTestId('sheet-scroll-area');
+  await expect
+    .poll(async () => scroller.evaluate((element) => element.scrollWidth - element.clientWidth), {
+      timeout: 15_000,
+    })
+    .toBeGreaterThan(0);
   await expectNoPageOverflow();
 
   const playToggle = page.getByTestId('play-toggle');

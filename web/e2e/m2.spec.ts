@@ -155,6 +155,20 @@ test('changes density and column count', async ({ page }, testInfo) => {
   expect((request.postDataJSON() as { cols?: number }).cols).toBe(7);
   await expect(tiles).toHaveCount(24, { timeout: 15_000 });
 
+  await page.getByTestId('cols-input').focus();
+  await page.keyboard.press('End');
+  const scroller = page.getByTestId('sheet-scroll-area');
+  await expect
+    .poll(async () => scroller.evaluate((element) => element.scrollWidth - element.clientWidth), {
+      timeout: 15_000,
+    })
+    .toBeGreaterThan(0);
+  const pageOverflow = await page.evaluate(() => {
+    const root = document.documentElement;
+    return root.scrollWidth - root.clientWidth;
+  });
+  expect(pageOverflow).toBeLessThanOrEqual(1);
+
   expect(consoleErrors).toEqual([]);
 });
 

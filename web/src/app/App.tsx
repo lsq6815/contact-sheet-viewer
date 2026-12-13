@@ -651,7 +651,7 @@ export function App() {
       ) : null}
 
       <main className="grid gap-4 p-4 sm:gap-5 sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        <section className="rounded-xl border border-zinc-800 bg-zinc-900/60">
+        <section className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/60">
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
             <h2 className="flex items-center gap-2 text-sm font-medium">
               <Play className="h-4 w-4" aria-hidden="true" />
@@ -798,7 +798,7 @@ export function App() {
           tabIndex={-1}
           aria-label="Contact sheet"
           data-testid="contact-sheet"
-          className="rounded-xl border border-zinc-800 bg-zinc-900/60 outline-none"
+          className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/60 outline-none"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
             <h2 className="flex items-center gap-2 text-sm font-medium">
@@ -978,10 +978,11 @@ export function App() {
                 ))}
               </div>
             ) : sheet ? (
-              <div className="space-y-4">
-                {sheet.sheets.map((page, pageIndex) => (
-                  <div key={page.assetId} className="w-full overflow-x-auto">
+              <div data-testid="sheet-scroll-area" className="overflow-x-auto overscroll-x-contain">
+                <div className="space-y-4">
+                  {sheet.sheets.map((page, pageIndex) => (
                     <div
+                      key={page.assetId}
                       data-testid="sheet-scroll"
                       className="relative overflow-hidden rounded-lg border border-zinc-800"
                       style={{
@@ -1051,8 +1052,8 @@ export function App() {
                           );
                         })}
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-4 gap-2">
