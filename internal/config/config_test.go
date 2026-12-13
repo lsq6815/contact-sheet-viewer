@@ -99,6 +99,46 @@ func TestLoadDesktopEnv(t *testing.T) {
 	}
 }
 
+func TestLoadExitOnStdinClose(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(configPath, []byte("exit_on_stdin_close = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load([]string{"--config", configPath}, func(string) string { return "" })
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.ExitOnStdinClose {
+		t.Error("ExitOnStdinClose = false, want true from file")
+	}
+
+	cfg, err = Load(nil, func(key string) string {
+		if key == "CSVIEWER_EXIT_ON_STDIN_CLOSE" {
+			return "true"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.ExitOnStdinClose {
+		t.Error("ExitOnStdinClose = false, want true from env")
+	}
+
+	cfg, err = Load(
+		[]string{"--config", configPath, "--exit-on-stdin-close=false"},
+		func(string) string { return "" },
+	)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.ExitOnStdinClose {
+		t.Error("ExitOnStdinClose = true, want flag false to override file true")
+	}
+}
+
 func TestLoadRejectsInvalidLogLevel(t *testing.T) {
 	_, err := Load([]string{"--log-level", "verbose"}, func(string) string { return "" })
 	if err == nil {

@@ -42,3 +42,12 @@ desktop/node_modules/
 desktop/src-tauri/target/
 desktop/src-tauri/binaries/
 desktop/src-tauri/gen/
+
+# Android shell
+android/.gradle/
+android/.cache/
+android/build/
+android/local.properties
+android/app/build/
+android/app/src/main/jniLibs/
+android/.kotlin/
