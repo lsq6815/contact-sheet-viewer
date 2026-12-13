@@ -229,6 +229,26 @@ Task 会先解析自己的参数，传给 bump 工具的 flag 必须放在 `--` 
 - `task bump-version -- patch --no-git`：只更新文件并生成代码，不提交、不打 tag。
 - `task version:check`：只校验版本一致性；`task lint` 与 CI 会自动执行。
 
+## GitHub Release
+
+推送 `v*` tag 会触发 `.github/workflows/release.yml`。工作流会：
+
+1. 校验 tag 与 `VERSION` 一致。
+2. 在 Linux runner 上运行完整 `task ci`。
+3. 交叉编译 Linux/macOS/Windows × amd64/arm64 的 CLI 压缩包。
+4. 若 tag 包含桌面壳（`desktop/src-tauri`），在 Windows runner 构建 NSIS 安装包。
+5. 生成 `SHA256SUMS`，创建或更新对应 tag 的 GitHub Release。
+
+补发已有 tag 的 release：
+
+```bash
+gh workflow run release.yml -f tag=v1.0.0
+```
+
+旧 tag 若因 runner 环境差异无法通过完整 E2E，可追加 `-f run_tests=false` 只构建产物；新 tag 推送始终运行完整 `task ci`。
+
+`v0.2.0` 早于桌面壳，补发时只会包含 CLI 包。
+
 ## 配置
 
 优先级：CLI flag > 环境变量 > TOML > 默认值。

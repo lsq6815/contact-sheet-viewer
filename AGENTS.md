@@ -112,6 +112,7 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 
 - 根目录 `VERSION` 是权威版本源；`Taskfile.yml`、`web/package.json`、`api/openapi.yaml` 的版本必须与它一致。
 - 发布使用 `task bump-version -- patch|minor|major|auto|X.Y.Z`：更新版本、运行 `task gen`、创建提交与注解 tag，不 push 远程。
+- 推送 `v*` tag 会触发 `.github/workflows/release.yml`：校验 tag 与 `VERSION`、运行 `task ci`、构建 CLI 多平台压缩包与（存在 `desktop/` 时）Windows NSIS 安装包，并创建 GitHub Release。已有 tag 用 `gh workflow run release.yml -f tag=vX.Y.Z` 补发。
 - `auto` 按 Conventional Commits 推导：`feat` → minor，`fix`/`perf` → patch，`!` 或 `BREAKING CHANGE` → major，其余类型不升级；扫描最近 `v*` tag，没有 tag 时从最后一次修改 `VERSION` 的提交开始。
 - 不要只手工修改其中一处版本；`task version:check` 会在 lint 中校验一致性。
 
