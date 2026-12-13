@@ -67,8 +67,9 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 | `task e2e` | Playwright 覆盖拼图/播放/seek 与 M2 采样、密度、悬停、逐帧、导出、HDR/alpha |
 | `task desktop:dev` | 启动 Tauri 桌面窗口（自动构建 sidecar） |
 | `task desktop:build` | 构建桌面 exe 与 NSIS 安装包 |
+| `task desktop:test` | Rust 单元测试（含 sidecar 握手解析） |
 | `task desktop:selftest` | 运行打包 exe 的 sidecar 自检 |
-| `task desktop:ci` | 桌面构建 + 自检 |
+| `task desktop:ci` | 桌面测试 + 构建 + 自检 |
 | `task ci` | gen + lint + test + build + smoke + e2e |
 
 ## 开发规则
@@ -104,7 +105,7 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 - 退出时终止 sidecar 进程树；第二次启动通过 `tauri-plugin-single-instance` 聚焦已有窗口，不启动第二个 sidecar。
 - CSP 只允许在桌面模式（`CSVIEWER_DESKTOP=1`）追加 Tauri IPC 所需的 `connect-src ipc: http://ipc.localhost`，其他安全默认值不得放宽。
 - 原生文件对话框选中的路径通过 `POST /v1/sources` 注册；不要为桌面壳新增绕过允许根目录的读取路径。
-- 桌面构建用 `task desktop:build`，验证用 `task desktop:ci`；`desktop/src-tauri/binaries/`、`target/` 与 `gen/` 不提交。
+- 桌面构建用 `task desktop:build`，验证用 `task desktop:ci`（Rust 单测 + 构建 + selftest）；`desktop/src-tauri/binaries/`、`target/` 与 `gen/` 不提交。
 
 ### 版本
 

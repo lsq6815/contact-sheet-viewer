@@ -151,11 +151,18 @@ tasks:
       - ./{{.DESKTOP_BIN}} --selftest
     sh: bash
 
-  desktop:ci:
-    desc: Build and verify the desktop shell
+  desktop:test:
+    desc: Run Rust unit tests for the desktop shell
+    dir: desktop/src-tauri
     cmds:
-      - task desktop:build
-      - ./{{.DESKTOP_BIN}} --selftest
+      - cargo test
+    sh: bash
+
+  desktop:ci:
+    desc: Test, build, and verify the desktop shell
+    cmds:
+      - task desktop:test
+      - task desktop:selftest
     sh: bash
 
   ci:

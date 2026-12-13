@@ -151,8 +151,9 @@ CLI 直接复用 Go core，不启动 HTTP 服务：
 task desktop:install   # 安装 @tauri-apps/cli
 task desktop:dev       # 开发模式，自动构建并复制 sidecar
 task desktop:build     # 产出 exe 与 NSIS 安装包
+task desktop:test      # Rust 单元测试（含 sidecar 握手解析）
 task desktop:selftest  # 运行打包后的 exe --selftest
-task desktop:ci        # 构建 + 自检
+task desktop:ci        # 测试 + 构建 + 自检
 ```
 
 产物：
@@ -182,8 +183,9 @@ task desktop:ci        # 构建 + 自检
 | `task desktop:sidecar` | 构建并暂存 sidecar |
 | `task desktop:dev` | 启动 Tauri 开发窗口 |
 | `task desktop:build` | 构建桌面 exe 与 NSIS 安装包 |
+| `task desktop:test` | Rust 单元测试（含 sidecar 握手解析） |
 | `task desktop:selftest` | 运行打包 exe 的 sidecar 自检 |
-| `task desktop:ci` | 桌面构建 + 自检 |
+| `task desktop:ci` | 桌面测试 + 构建 + 自检 |
 | `task ci` | 依次执行 gen、lint、test、build、smoke、e2e |
 
 ## 版本管理
@@ -301,7 +303,7 @@ task e2e
 task desktop:ci
 ```
 
-它会构建 NSIS 安装包，并运行 `csviewer-desktop.exe --selftest`，检查 sidecar 握手、`/healthz` 与内嵌 UI。
+它将构建 NSIS 安装包，运行 Rust 单测，并运行 `csviewer-desktop.exe --selftest`，检查 sidecar 握手、`/healthz` 与内嵌 UI。
 
 ## 安全边界
 
