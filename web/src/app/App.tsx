@@ -53,6 +53,7 @@ import { PlaybackSurface } from '../features/player/PlaybackSurface';
 import { endTime, frameNumber, frameStepTime, seekByTime } from '../features/player/seek';
 import { usePlayback } from '../features/player/usePlayback';
 import { usePlayerHotkeys } from '../features/player/usePlayerHotkeys';
+import { Logo } from './Logo';
 
 export function App() {
   const session = useGetSession();
@@ -550,7 +551,7 @@ export function App() {
       ) : null}
       <header className="flex items-center justify-between gap-3 border-b border-zinc-800 px-4 py-3 sm:px-6 sm:py-4">
         <div className="flex min-w-0 items-center gap-3">
-          <Film className="h-6 w-6 shrink-0 text-emerald-400" aria-hidden="true" />
+          <Logo className="h-6 w-6 shrink-0" />
           <div className="min-w-0">
             <h1 className="truncate text-lg font-semibold tracking-tight">Contact Sheet Viewer</h1>
             <p className="truncate text-xs text-zinc-500">
