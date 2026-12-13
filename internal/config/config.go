@@ -17,26 +17,32 @@ import (
 
 // Config contains the runtime settings for the local server.
 type Config struct {
-	Host        string
-	Port        int
-	Open        bool
-	CacheDir    string
-	LogLevel    string
-	FFmpegPath  string
-	FFprobePath string
-	Token       string
-	Version     string
+	Host           string
+	Port           int
+	Open           bool
+	CacheDir       string
+	LogLevel       string
+	FFmpegPath     string
+	FFprobePath    string
+	Token          string
+	Version        string
+	AllowRoots     []string
+	MaxTiles       int
+	ExtractWorkers int
 }
 
 type fileConfig struct {
-	Host        *string `toml:"host"`
-	Port        *int    `toml:"port"`
-	Open        *bool   `toml:"open"`
-	CacheDir    *string `toml:"cache_dir"`
-	LogLevel    *string `toml:"log_level"`
-	FFmpegPath  *string `toml:"ffmpeg"`
-	FFprobePath *string `toml:"ffprobe"`
-	Token       *string `toml:"token"`
+	Host           *string   `toml:"host"`
+	Port           *int      `toml:"port"`
+	Open           *bool     `toml:"open"`
+	CacheDir       *string   `toml:"cache_dir"`
+	LogLevel       *string   `toml:"log_level"`
+	FFmpegPath     *string   `toml:"ffmpeg"`
+	FFprobePath    *string   `toml:"ffprobe"`
+	Token          *string   `toml:"token"`
+	AllowRoots     *[]string `toml:"allow_roots"`
+	MaxTiles       *int      `toml:"max_tiles"`
+	ExtractWorkers *int      `toml:"extract_workers"`
 }
 
 // Defaults returns the built-in configuration.
@@ -46,13 +52,21 @@ func Defaults() Config {
 		cacheDir = "."
 	}
 
+	allowRoots := []string{}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		allowRoots = append(allowRoots, home)
+	}
+
 	return Config{
-		Host:     "127.0.0.1",
-		Port:     8787,
-		Open:     false,
-		CacheDir: filepath.Join(cacheDir, "contact-sheet-viewer"),
-		LogLevel: "info",
-		Version:  "dev",
+		Host:           "127.0.0.1",
+		Port:           8787,
+		Open:           false,
+		CacheDir:       filepath.Join(cacheDir, "contact-sheet-viewer"),
+		LogLevel:       "info",
+		Version:        "dev",
+		AllowRoots:     allowRoots,
+		MaxTiles:       500,
+		ExtractWorkers: 4,
 	}
 }
 
@@ -72,6 +86,10 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	ffprobePath := fs.String("ffprobe", "", "path to the ffprobe binary")
 	token := fs.String("token", "", "bearer token for non-browser clients")
 	configPath := fs.String("config", "", "path to a TOML config file")
+	maxTiles := fs.Int("max-tiles", 0, "maximum number of tiles per sheet")
+	extractWorkers := fs.Int("extract-workers", 0, "parallel frame extraction workers")
+	var allowRoots stringList
+	fs.Var(&allowRoots, "allow-root", "additional allowed media root (repeatable)")
 
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
@@ -123,6 +141,13 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	if seen["token"] {
 		cfg.Token = *token
 	}
+	if seen["max-tiles"] {
+		cfg.MaxTiles = *maxTiles
+	}
+	if seen["extract-workers"] {
+		cfg.ExtractWorkers = *extractWorkers
+	}
+	cfg.AllowRoots = append(cfg.AllowRoots, allowRoots...)
 
 	if cfg.Token == "" {
 		tokenValue, err := randomToken()
@@ -174,6 +199,15 @@ func applyFile(cfg *Config, path string) error {
 	if fc.Token != nil {
 		cfg.Token = *fc.Token
 	}
+	if fc.AllowRoots != nil {
+		cfg.AllowRoots = append(cfg.AllowRoots, (*fc.AllowRoots)...)
+	}
+	if fc.MaxTiles != nil {
+		cfg.MaxTiles = *fc.MaxTiles
+	}
+	if fc.ExtractWorkers != nil {
+		cfg.ExtractWorkers = *fc.ExtractWorkers
+	}
 
 	return nil
 }
@@ -207,6 +241,19 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 	if v := getenv("CSVIEWER_TOKEN"); v != "" {
 		cfg.Token = v
 	}
+	if v := getenv("CSVIEWER_ALLOW_ROOTS"); v != "" {
+		cfg.AllowRoots = append(cfg.AllowRoots, filepath.SplitList(v)...)
+	}
+	if v := getenv("CSVIEWER_MAX_TILES"); v != "" {
+		if maxTiles, err := strconv.Atoi(v); err == nil {
+			cfg.MaxTiles = maxTiles
+		}
+	}
+	if v := getenv("CSVIEWER_EXTRACT_WORKERS"); v != "" {
+		if workers, err := strconv.Atoi(v); err == nil {
+			cfg.ExtractWorkers = workers
+		}
+	}
 }
 
 // Validate checks values that cannot be corrected automatically.
@@ -228,6 +275,34 @@ func (c Config) Validate() error {
 		return errors.New("cache directory must not be empty")
 	}
 
+	if c.MaxTiles < 1 || c.MaxTiles > 500 {
+		return fmt.Errorf("max tiles must be between 1 and 500, got %d", c.MaxTiles)
+	}
+
+	if c.ExtractWorkers < 1 || c.ExtractWorkers > 64 {
+		return fmt.Errorf("extract workers must be between 1 and 64, got %d", c.ExtractWorkers)
+	}
+
+	for _, root := range c.AllowRoots {
+		if strings.TrimSpace(root) == "" {
+			return errors.New("allowed root must not be empty")
+		}
+	}
+
+	return nil
+}
+
+type stringList []string
+
+func (l *stringList) String() string {
+	return strings.Join(*l, string(os.PathListSeparator))
+}
+
+func (l *stringList) Set(value string) error {
+	if strings.TrimSpace(value) == "" {
+		return errors.New("allowed root must not be empty")
+	}
+	*l = append(*l, value)
 	return nil
 }
 

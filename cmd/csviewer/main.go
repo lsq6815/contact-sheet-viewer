@@ -15,9 +15,12 @@ import (
 	"time"
 
 	"contact-sheet-viewer/internal/api"
+	"contact-sheet-viewer/internal/cache"
 	"contact-sheet-viewer/internal/config"
 	"contact-sheet-viewer/internal/platform"
 	"contact-sheet-viewer/internal/session"
+	"contact-sheet-viewer/internal/sheet"
+	"contact-sheet-viewer/internal/sources"
 )
 
 var version = "dev"
@@ -58,7 +61,14 @@ func run(args []string) error {
 	ffmpeg := platform.DiscoverFFmpeg(cfg.FFmpegPath, cfg.FFprobePath)
 	sessions := session.NewStore(12 * time.Hour)
 
-	handler := api.NewRouter(cfg, ffmpeg, sessions, logger)
+	cacheStore, err := cache.New(cfg.CacheDir)
+	if err != nil {
+		return err
+	}
+	registry := sources.NewRegistry(ffmpeg.FFprobePath, cfg.AllowRoots, 32)
+	sheets := sheet.NewService(cacheStore, ffmpeg.FFmpegPath, cfg.ExtractWorkers, cfg.MaxTiles)
+
+	handler := api.NewRouter(cfg, ffmpeg, sessions, registry, sheets, logger)
 
 	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
 	if err != nil {
@@ -157,6 +167,9 @@ Flags:
   --ffmpeg string      Path to the ffmpeg binary
   --ffprobe string     Path to the ffprobe binary
   --token string       Bearer token for non-browser clients
+  --allow-root path    Additional allowed media root (repeatable)
+  --max-tiles int      Maximum tiles per sheet (default 500)
+  --extract-workers int Frame extraction concurrency (default 4)
   --config string      Path to a TOML config file
 `)
 }

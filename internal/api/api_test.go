@@ -11,23 +11,37 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"contact-sheet-viewer/internal/cache"
 	"contact-sheet-viewer/internal/config"
 	"contact-sheet-viewer/internal/platform"
 	"contact-sheet-viewer/internal/session"
+	"contact-sheet-viewer/internal/sheet"
+	"contact-sheet-viewer/internal/sources"
 )
 
 func testRouter(t *testing.T) http.Handler {
 	t.Helper()
 
+	cacheStore, err := cache.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := sources.NewRegistry("", []string{t.TempDir()}, 32)
+	sheets := sheet.NewService(cacheStore, "", 4, 500)
+
 	return NewRouter(
 		config.Config{
-			Host:    "127.0.0.1",
-			Port:    8787,
-			Version: "test",
-			Token:   "test-token",
+			Host:           "127.0.0.1",
+			Port:           8787,
+			Version:        "test",
+			Token:          "test-token",
+			MaxTiles:       500,
+			ExtractWorkers: 4,
 		},
 		platform.FFmpegInfo{Available: true, Version: "ffmpeg version test"},
 		session.NewStore(time.Hour),
+		registry,
+		sheets,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 }

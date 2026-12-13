@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Contact Sheet Viewer 的可运行前后端脚手架，作为 M0 工程基线。当前只包含 health / capabilities / session 最小链路；媒体探测、路径注册、拼图、转码、播放会话、上传等业务能力尚未实现。
+Contact Sheet Viewer 的可运行前后端应用，当前完成 M0。已实现 health / capabilities / session、Source 路径注册与 ffprobe 探测、原始媒体直放、uniform contact sheet、内容寻址缓存、React 播放器与拼图网格。上传、jobs/SSE、remux/HLS 转码、动图、场景/关键帧采样与 Tauri 属于后续里程碑。
 
 - 架构与边界：`docs/ARCHITECTURE.md`
 - 安装、配置与命令：`README.md`
@@ -19,7 +19,7 @@ Contact Sheet Viewer 的可运行前后端脚手架，作为 M0 工程基线。�
 scoop install go task golangci-lint pnpm
 ```
 
-- 基线工具链：Go 1.27+、Task 3.55+、golangci-lint 2.16+、pnpm 12+、Node 26+、FFmpeg/ffprobe（外置，可选）。
+- 基线工具链：Go 1.27+、Task 3.55+、golangci-lint 2.16+、pnpm 12+、Node 26+、FFmpeg/ffprobe（外置；探测与拼图需要）。
 - 网络受限时 Go 模块可使用 `GOPROXY=https://goproxy.cn,direct`；Playwright 浏览器可使用 `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright`。这类环境配置不要写入仓库。
 - `web/pnpm-workspace.yaml` 的 `allowBuilds.esbuild` 是 pnpm 12 安装前端依赖所必需的，不要删除。
 - `web/package.json` 的 TypeScript 固定在 5.9.x，以匹配当前 `typescript-eslint` 的 peer 范围；升级前先验证 lint。
@@ -31,9 +31,13 @@ api/                  OpenAPI 契约与 oapi-codegen 配置
 cmd/csviewer/         进程入口（serve / version / help）
 internal/api/         路由、中间件、strict handler
 internal/api/gen/     生成的 Go API 代码（禁止手改）
+internal/cache/       内容寻址拼图资产缓存
 internal/config/      flag > env > TOML > 默认值
+internal/media/       ffprobe 调用、探测模型与播放建议
 internal/platform/    FFmpeg 发现、打开浏览器
 internal/session/     内存会话与 CSRF
+internal/sheet/       uniform 采样、抽帧、JPEG 拼图与分页
+internal/sources/     路径校验、指纹、LRU Source 注册表
 internal/webui/       go:embed 前端产物与 SPA fallback
 web/                  React 应用、Orval 配置、Playwright
 scripts/smoke.sh      二进制 HTTP/UI 冒烟
@@ -50,7 +54,7 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 | `task test` | Go 单测 + Vitest |
 | `task build` | 构建前端、同步 embed 目录、编译 `dist/csviewer(.exe)` |
 | `task smoke` | 启动二进制并校验 health / session / capabilities / 内嵌 UI |
-| `task e2e` | Playwright 浏览器冒烟 |
+| `task e2e` | Playwright 打开本地 MP4，断言拼图、播放与点击 seek |
 | `task ci` | gen + lint + test + build + smoke + e2e |
 
 ## 开发规则
@@ -86,7 +90,9 @@ scripts/smoke.sh      二进制 HTTP/UI 冒烟
 
 ### 范围
 
-- 未经明确要求，不要实现媒体探测、拼图、转码、路径注册、上传、Tauri 或 Docker；这些属于后续里程碑。
+- 未经明确要求，不要实现上传、jobs/SSE、remux/HLS 转码、动图、场景/关键帧采样、Tauri 或 Docker；这些属于后续里程碑。M0 的路径注册、探测、直放与 uniform 拼图已经实现。
+- M0 拼图是同步请求：命中缓存直接返回 Asset，未命中在请求内完成抽帧与合成；异步 202 + job 留待 M1。
+- 本地文件访问必须经过 `internal/sources` 的允许根目录校验；不要新增绕过白名单的文件读取路径。
 - 不要修改 `docs/ARCHITECTURE.md` 作为实现取巧手段；架构变化先讨论并单独更新文档。
 - 不要提交 `dist/`、`web/dist/`、`internal/webui/dist/` 的构建产物、`node_modules/`、`.tmp/`、Playwright 报告或本地 `config.toml`。
 - 不要修改全局 Git 配置，不要 push 远程，除非用户明确要求。

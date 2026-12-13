@@ -45,6 +45,210 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Session"
+  /v1/sources:
+    post:
+      operationId: createSource
+      summary: Register a local media file
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSourceRequest"
+      responses:
+        "201":
+          description: Source registered and probed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMedia"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/sources/{sourceId}:
+    parameters:
+      - $ref: "#/components/parameters/SourceId"
+    get:
+      operationId: getSource
+      summary: Fetch a registered source and its probe
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Source details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteSource
+      summary: Unregister a source
+      description: Removes the source from the in-memory registry. The media file is not deleted.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Source unregistered.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/sources/{sourceId}/stream:
+    parameters:
+      - $ref: "#/components/parameters/SourceId"
+    get:
+      operationId: getSourceStream
+      summary: Stream the original media file
+      description: Serves the original file with byte-range support for direct playback.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Full media body.
+          headers:
+            Accept-Ranges:
+              schema:
+                type: string
+            ETag:
+              schema:
+                type: string
+            Last-Modified:
+              schema:
+                type: string
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Partial media body.
+          headers:
+            Accept-Ranges:
+              schema:
+                type: string
+            Content-Range:
+              schema:
+                type: string
+            ETag:
+              schema:
+                type: string
+            Last-Modified:
+              schema:
+                type: string
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "416":
+          $ref: "#/components/responses/RangeNotSatisfiable"
+  /v1/sources/{sourceId}/sheets:
+    parameters:
+      - $ref: "#/components/parameters/SourceId"
+    post:
+      operationId: createSheet
+      summary: Generate or reuse a uniform contact sheet
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSheetRequest"
+      responses:
+        "200":
+          description: Sheet metadata and image assets. Served from cache when parameters match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sheet"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMedia"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/sheets/{assetId}:
+    parameters:
+      - $ref: "#/components/parameters/AssetId"
+    get:
+      operationId: getSheet
+      summary: Fetch sheet metadata by asset id
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Sheet metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sheet"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/assets/{assetId}:
+    parameters:
+      - $ref: "#/components/parameters/AssetId"
+    get:
+      operationId: getAsset
+      summary: Fetch an immutable generated asset
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Asset bytes.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            ETag:
+              schema:
+                type: string
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   securitySchemes:
     sessionCookie:
@@ -54,9 +258,58 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+  parameters:
+    SourceId:
+      name: sourceId
+      in: path
+      required: true
+      schema:
+        type: string
+    AssetId:
+      name: assetId
+      in: path
+      required: true
+      schema:
+        type: string
   responses:
+    BadRequest:
+      description: The request is malformed or has invalid parameters.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     Unauthorized:
       description: A valid session or bearer token is required.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: The requested path is outside the allowed roots.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: The requested resource does not exist.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    UnsupportedMedia:
+      description: The media file could not be probed or is not supported.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ServiceUnavailable:
+      description: A required media tool is unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    RangeNotSatisfiable:
+      description: The requested byte range cannot be satisfied.
       content:
         application/problem+json:
           schema:
@@ -123,6 +376,240 @@ components:
           format: date-time
         version:
           type: string
+    CreateSourceRequest:
+      type: object
+      additionalProperties: false
+      required: [path]
+      properties:
+        path:
+          type: string
+    Source:
+      type: object
+      additionalProperties: false
+      required:
+        [id, path, name, sizeBytes, fingerprint, probe, suggestedPlayback, createdAt]
+      properties:
+        id:
+          type: string
+        path:
+          type: string
+        name:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        fingerprint:
+          type: string
+        probe:
+          $ref: "#/components/schemas/Probe"
+        suggestedPlayback:
+          $ref: "#/components/schemas/PlaybackMode"
+        createdAt:
+          type: string
+          format: date-time
+    PlaybackMode:
+      type: string
+      enum: [direct, remux, hls, native_image, unsupported]
+    Probe:
+      type: object
+      additionalProperties: false
+      required: [kind, durationSeconds, formatName]
+      properties:
+        kind:
+          type: string
+          enum: [video, animated_image, audio_only]
+        durationSeconds:
+          type: number
+          format: double
+        formatName:
+          type: string
+        video:
+          $ref: "#/components/schemas/VideoStream"
+        audio:
+          $ref: "#/components/schemas/AudioStream"
+    VideoStream:
+      type: object
+      additionalProperties: false
+      required: [codec, width, height, fps, rotation, hasAlpha]
+      properties:
+        codec:
+          type: string
+        profile:
+          type: string
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+        fps:
+          type: number
+          format: double
+        rotation:
+          type: integer
+          format: int32
+        pixelFormat:
+          type: string
+        colorTransfer:
+          type: string
+        hasAlpha:
+          type: boolean
+    AudioStream:
+      type: object
+      additionalProperties: false
+      required: [codec, sampleRate, channels]
+      properties:
+        codec:
+          type: string
+        sampleRate:
+          type: integer
+          format: int32
+        channels:
+          type: integer
+          format: int32
+    CreateSheetRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        strategy:
+          type: string
+          enum: [uniform]
+          default: uniform
+        count:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 500
+          default: 24
+        tileWidth:
+          type: integer
+          format: int32
+          minimum: 64
+          maximum: 512
+          default: 192
+        cols:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 20
+          default: 6
+        gap:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 64
+          default: 8
+        format:
+          type: string
+          enum: [jpeg]
+          default: jpeg
+        quality:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          default: 88
+    SheetParams:
+      type: object
+      additionalProperties: false
+      required: [strategy, count, tileWidth, cols, gap, format, quality]
+      properties:
+        strategy:
+          type: string
+          enum: [uniform]
+        count:
+          type: integer
+          format: int32
+        tileWidth:
+          type: integer
+          format: int32
+        cols:
+          type: integer
+          format: int32
+        gap:
+          type: integer
+          format: int32
+        format:
+          type: string
+          enum: [jpeg]
+        quality:
+          type: integer
+          format: int32
+    Sheet:
+      type: object
+      additionalProperties: false
+      required: [assetId, sourceId, params, sheets, tiles]
+      properties:
+        assetId:
+          type: string
+        sourceId:
+          type: string
+        params:
+          $ref: "#/components/schemas/SheetParams"
+        sheets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SheetImage"
+        tiles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tile"
+    SheetImage:
+      type: object
+      additionalProperties: false
+      required: [assetId, url, width, height, cols, rows, tileWidth, tileHeight]
+      properties:
+        assetId:
+          type: string
+        url:
+          type: string
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+        cols:
+          type: integer
+          format: int32
+        rows:
+          type: integer
+          format: int32
+        tileWidth:
+          type: integer
+          format: int32
+        tileHeight:
+          type: integer
+          format: int32
+    Tile:
+      type: object
+      additionalProperties: false
+      required: [index, time, frame, sheet, x, y, w, h]
+      properties:
+        index:
+          type: integer
+          format: int32
+        time:
+          type: number
+          format: double
+        frame:
+          type: integer
+          format: int64
+        sheet:
+          type: integer
+          format: int32
+        x:
+          type: integer
+          format: int32
+        y:
+          type: integer
+          format: int32
+        w:
+          type: integer
+          format: int32
+        h:
+          type: integer
+          format: int32
     Problem:
       type: object
       additionalProperties: false

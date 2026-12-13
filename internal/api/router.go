@@ -10,13 +10,22 @@ import (
 	"contact-sheet-viewer/internal/config"
 	"contact-sheet-viewer/internal/platform"
 	"contact-sheet-viewer/internal/session"
+	"contact-sheet-viewer/internal/sheet"
+	"contact-sheet-viewer/internal/sources"
 	"contact-sheet-viewer/internal/webui"
 )
 
 // NewRouter builds the full HTTP surface: middleware, generated API routes,
 // and the embedded SPA fallback.
-func NewRouter(cfg config.Config, ffmpeg platform.FFmpegInfo, sessions *session.Store, logger *slog.Logger) http.Handler {
-	srv := NewServer(cfg, ffmpeg)
+func NewRouter(
+	cfg config.Config,
+	ffmpeg platform.FFmpegInfo,
+	sessions *session.Store,
+	sourceRegistry *sources.Registry,
+	sheets *sheet.Service,
+	logger *slog.Logger,
+) http.Handler {
+	srv := NewServer(cfg, ffmpeg, sourceRegistry, sheets, logger)
 
 	r := chi.NewRouter()
 	r.Use(RequestID)
@@ -28,7 +37,14 @@ func NewRouter(cfg config.Config, ffmpeg platform.FFmpegInfo, sessions *session.
 	r.Use(SessionAuth(sessions, cfg.Token))
 	r.Use(CSRF)
 
-	strictHandler := gen.NewStrictHandler(srv, nil)
+	strictHandler := gen.NewStrictHandlerWithOptions(srv, nil, gen.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
+			writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error())
+		},
+		ResponseErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
+			writeError(w, err, logger)
+		},
+	})
 	gen.HandlerWithOptions(strictHandler, gen.ChiServerOptions{BaseRouter: r})
 
 	ui, err := webui.Handler()

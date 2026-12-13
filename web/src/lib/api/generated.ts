@@ -6,16 +6,20 @@
  * OpenAPI spec version: 0.1.0
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
@@ -58,6 +62,165 @@ export interface Session {
   version: string;
 }
 
+export interface CreateSourceRequest {
+  path: string;
+}
+
+export type ProbeKind = typeof ProbeKind[keyof typeof ProbeKind];
+
+
+export const ProbeKind = {
+  video: 'video',
+  animated_image: 'animated_image',
+  audio_only: 'audio_only',
+} as const;
+
+export interface VideoStream {
+  codec: string;
+  profile?: string;
+  width: number;
+  height: number;
+  fps: number;
+  rotation: number;
+  pixelFormat?: string;
+  colorTransfer?: string;
+  hasAlpha: boolean;
+}
+
+export interface AudioStream {
+  codec: string;
+  sampleRate: number;
+  channels: number;
+}
+
+export interface Probe {
+  kind: ProbeKind;
+  durationSeconds: number;
+  formatName: string;
+  video?: VideoStream;
+  audio?: AudioStream;
+}
+
+export type PlaybackMode = typeof PlaybackMode[keyof typeof PlaybackMode];
+
+
+export const PlaybackMode = {
+  direct: 'direct',
+  remux: 'remux',
+  hls: 'hls',
+  native_image: 'native_image',
+  unsupported: 'unsupported',
+} as const;
+
+export interface Source {
+  id: string;
+  path: string;
+  name: string;
+  sizeBytes: number;
+  fingerprint: string;
+  probe: Probe;
+  suggestedPlayback: PlaybackMode;
+  createdAt: string;
+}
+
+export type CreateSheetRequestStrategy = typeof CreateSheetRequestStrategy[keyof typeof CreateSheetRequestStrategy];
+
+
+export const CreateSheetRequestStrategy = {
+  uniform: 'uniform',
+} as const;
+
+export type CreateSheetRequestFormat = typeof CreateSheetRequestFormat[keyof typeof CreateSheetRequestFormat];
+
+
+export const CreateSheetRequestFormat = {
+  jpeg: 'jpeg',
+} as const;
+
+export interface CreateSheetRequest {
+  strategy?: CreateSheetRequestStrategy;
+  /**
+     * @minimum 1
+     * @maximum 500
+     */
+  count?: number;
+  /**
+     * @minimum 64
+     * @maximum 512
+     */
+  tileWidth?: number;
+  /**
+     * @minimum 1
+     * @maximum 20
+     */
+  cols?: number;
+  /**
+     * @minimum 0
+     * @maximum 64
+     */
+  gap?: number;
+  format?: CreateSheetRequestFormat;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  quality?: number;
+}
+
+export type SheetParamsStrategy = typeof SheetParamsStrategy[keyof typeof SheetParamsStrategy];
+
+
+export const SheetParamsStrategy = {
+  uniform: 'uniform',
+} as const;
+
+export type SheetParamsFormat = typeof SheetParamsFormat[keyof typeof SheetParamsFormat];
+
+
+export const SheetParamsFormat = {
+  jpeg: 'jpeg',
+} as const;
+
+export interface SheetParams {
+  strategy: SheetParamsStrategy;
+  count: number;
+  tileWidth: number;
+  cols: number;
+  gap: number;
+  format: SheetParamsFormat;
+  quality: number;
+}
+
+export interface SheetImage {
+  assetId: string;
+  url: string;
+  width: number;
+  height: number;
+  cols: number;
+  rows: number;
+  tileWidth: number;
+  tileHeight: number;
+}
+
+export interface Tile {
+  index: number;
+  time: number;
+  frame: number;
+  sheet: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Sheet {
+  assetId: string;
+  sourceId: string;
+  params: SheetParams;
+  sheets: SheetImage[];
+  tiles: Tile[];
+}
+
 export interface Problem {
   type: string;
   title: string;
@@ -67,12 +230,62 @@ export interface Problem {
 }
 
 /**
+ * The request is malformed or has invalid parameters.
+ */
+export type BadRequestResponse = Problem;
+
+/**
  * A valid session or bearer token is required.
  */
 export type UnauthorizedResponse = Problem;
 
+/**
+ * The requested path is outside the allowed roots.
+ */
+export type ForbiddenResponse = Problem;
+
+/**
+ * The requested resource does not exist.
+ */
+export type NotFoundResponse = Problem;
+
+/**
+ * The media file could not be probed or is not supported.
+ */
+export type UnsupportedMediaResponse = Problem;
+
+/**
+ * A required media tool is unavailable.
+ */
+export type ServiceUnavailableResponse = Problem;
+
+/**
+ * The requested byte range cannot be satisfied.
+ */
+export type RangeNotSatisfiableResponse = Problem;
+
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -437,6 +650,852 @@ export function useGetSession<TData = Awaited<ReturnType<typeof getSession>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetSessionQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type createSourceResponse201 = {
+  data: Source
+  status: 201
+}
+
+export type createSourceResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createSourceResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createSourceResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type createSourceResponse415 = {
+  data: UnsupportedMediaResponse
+  status: 415
+}
+
+export type createSourceResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createSourceResponseSuccess = (createSourceResponse201) & {
+  headers: Headers;
+};
+export type createSourceResponseError = (createSourceResponse400 | createSourceResponse401 | createSourceResponse403 | createSourceResponse415 | createSourceResponse503) & {
+  headers: Headers;
+};
+
+export type createSourceResponse = (createSourceResponseSuccess | createSourceResponseError)
+
+export const getCreateSourceUrl = () => {
+
+
+
+
+  return `/v1/sources`
+}
+
+/**
+ * @summary Register a local media file
+ */
+export const createSource = async (createSourceRequest: CreateSourceRequest, options?: Parameters<typeof customFetch>[1]): Promise<createSourceResponse> => {
+
+  return customFetch<createSourceResponse>(getCreateSourceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createSourceRequest)
+  }
+);}
+
+
+
+
+
+export const getCreateSourceMutationKey = () => ['createSource'] as const;
+
+export const getCreateSourceMutationOptions = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | UnsupportedMediaResponse | ServiceUnavailableResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSource>>, TError,CreateSourceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSource>>, TError,CreateSourceMutationVariables, TContext> => {
+
+const mutationKey = getCreateSourceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSource>>, CreateSourceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createSource(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSourceMutationResult = NonNullable<Awaited<ReturnType<typeof createSource>>>
+    export type CreateSourceMutationBody = CreateSourceRequest
+    export type CreateSourceMutationError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | UnsupportedMediaResponse | ServiceUnavailableResponse
+    export type CreateSourceMutationVariables = {data: CreateSourceRequest}
+
+    /** @summary Register a local media file */
+export const useCreateSource = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | UnsupportedMediaResponse | ServiceUnavailableResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSource>>, TError,CreateSourceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createSource>>,
+        TError,
+        CreateSourceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateSourceMutationOptions(options), queryClient);
+    }
+
+export type getSourceResponse200 = {
+  data: Source
+  status: 200
+}
+
+export type getSourceResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getSourceResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getSourceResponseSuccess = (getSourceResponse200) & {
+  headers: Headers;
+};
+export type getSourceResponseError = (getSourceResponse401 | getSourceResponse404) & {
+  headers: Headers;
+};
+
+export type getSourceResponse = (getSourceResponseSuccess | getSourceResponseError)
+
+export const getGetSourceUrl = (sourceId: string,) => {
+
+
+
+
+  return `/v1/sources/${sourceId}`
+}
+
+/**
+ * @summary Fetch a registered source and its probe
+ */
+export const getSource = async (sourceId: string, options?: Parameters<typeof customFetch>[1]): Promise<getSourceResponse> => {
+
+  return customFetch<getSourceResponse>(getGetSourceUrl(sourceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSourceQueryKey = (sourceId: string,) => {
+    return [
+    `/v1/sources/${sourceId}`
+    ] as const;
+    }
+
+
+export const getGetSourceQueryOptions = <TData = Awaited<ReturnType<typeof getSource>>, TError = UnauthorizedResponse | NotFoundResponse>(sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSourceQueryKey(sourceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSource>>> = ({ signal }) => getSource(sourceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: sourceId !== null && sourceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSourceQueryResult = NonNullable<Awaited<ReturnType<typeof getSource>>>
+export type GetSourceQueryError = UnauthorizedResponse | NotFoundResponse
+
+
+/** @summary Fetch a registered source and its probe */
+export function useGetSource<TData = Awaited<ReturnType<typeof getSource>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ sourceId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSource>>,
+          TError,
+          Awaited<ReturnType<typeof getSource>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Fetch a registered source and its probe */
+export function useGetSource<TData = Awaited<ReturnType<typeof getSource>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSource>>,
+          TError,
+          Awaited<ReturnType<typeof getSource>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Fetch a registered source and its probe */
+export function useGetSource<TData = Awaited<ReturnType<typeof getSource>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Fetch a registered source and its probe */
+export function useGetSource<TData = Awaited<ReturnType<typeof getSource>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSource>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSourceQueryOptions(sourceId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type deleteSourceResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteSourceResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type deleteSourceResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type deleteSourceResponseSuccess = (deleteSourceResponse204) & {
+  headers: Headers;
+};
+export type deleteSourceResponseError = (deleteSourceResponse401 | deleteSourceResponse404) & {
+  headers: Headers;
+};
+
+export type deleteSourceResponse = (deleteSourceResponseSuccess | deleteSourceResponseError)
+
+export const getDeleteSourceUrl = (sourceId: string,) => {
+
+
+
+
+  return `/v1/sources/${sourceId}`
+}
+
+/**
+ * Removes the source from the in-memory registry. The media file is not deleted.
+ * @summary Unregister a source
+ */
+export const deleteSource = async (sourceId: string, options?: Parameters<typeof customFetch>[1]): Promise<deleteSourceResponse> => {
+
+  return customFetch<deleteSourceResponse>(getDeleteSourceUrl(sourceId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteSourceMutationKey = () => ['deleteSource'] as const;
+
+export const getDeleteSourceMutationOptions = <TError = UnauthorizedResponse | NotFoundResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSource>>, TError,DeleteSourceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteSource>>, TError,DeleteSourceMutationVariables, TContext> => {
+
+const mutationKey = getDeleteSourceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteSource>>, DeleteSourceMutationVariables> = (props) => {
+          const {sourceId} = props ?? {};
+
+          return  deleteSource(sourceId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteSourceMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSource>>>
+
+    export type DeleteSourceMutationError = UnauthorizedResponse | NotFoundResponse
+    export type DeleteSourceMutationVariables = {sourceId: string}
+
+    /**
+ * Removes the source from the in-memory registry. The media file is not deleted.
+ * @summary Unregister a source
+ */
+export const useDeleteSource = <TError = UnauthorizedResponse | NotFoundResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSource>>, TError,DeleteSourceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteSource>>,
+        TError,
+        DeleteSourceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteSourceMutationOptions(options), queryClient);
+    }
+
+export type getSourceStreamResponse200 = {
+  data: Blob
+  status: 200
+}
+
+export type getSourceStreamResponse206 = {
+  data: Blob
+  status: 206
+}
+
+export type getSourceStreamResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getSourceStreamResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getSourceStreamResponse416 = {
+  data: RangeNotSatisfiableResponse
+  status: 416
+}
+
+export type getSourceStreamResponseSuccess = (getSourceStreamResponse200 | getSourceStreamResponse206) & {
+  headers: Headers;
+};
+export type getSourceStreamResponseError = (getSourceStreamResponse401 | getSourceStreamResponse404 | getSourceStreamResponse416) & {
+  headers: Headers;
+};
+
+export type getSourceStreamResponse = (getSourceStreamResponseSuccess | getSourceStreamResponseError)
+
+export const getGetSourceStreamUrl = (sourceId: string,) => {
+
+
+
+
+  return `/v1/sources/${sourceId}/stream`
+}
+
+/**
+ * Serves the original file with byte-range support for direct playback.
+ * @summary Stream the original media file
+ */
+export const getSourceStream = async (sourceId: string, options?: Parameters<typeof customFetch>[1]): Promise<getSourceStreamResponse> => {
+
+  return customFetch<getSourceStreamResponse>(getGetSourceStreamUrl(sourceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSourceStreamQueryKey = (sourceId: string,) => {
+    return [
+    `/v1/sources/${sourceId}/stream`
+    ] as const;
+    }
+
+
+export const getGetSourceStreamQueryOptions = <TData = Awaited<ReturnType<typeof getSourceStream>>, TError = UnauthorizedResponse | NotFoundResponse | RangeNotSatisfiableResponse>(sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSourceStream>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSourceStreamQueryKey(sourceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSourceStream>>> = ({ signal }) => getSourceStream(sourceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: sourceId !== null && sourceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSourceStream>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSourceStreamQueryResult = NonNullable<Awaited<ReturnType<typeof getSourceStream>>>
+export type GetSourceStreamQueryError = UnauthorizedResponse | NotFoundResponse | RangeNotSatisfiableResponse
+
+
+/**
+ * Serves the original file with byte-range support for direct playback.
+ * @summary Stream the original media file
+ */
+export function useGetSourceStream<TData = Awaited<ReturnType<typeof getSourceStream>>, TError = UnauthorizedResponse | NotFoundResponse | RangeNotSatisfiableResponse>(
+ sourceId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSourceStream>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSourceStream>>,
+          TError,
+          Awaited<ReturnType<typeof getSourceStream>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Serves the original file with byte-range support for direct playback.
+ * @summary Stream the original media file
+ */
+export function useGetSourceStream<TData = Awaited<ReturnType<typeof getSourceStream>>, TError = UnauthorizedResponse | NotFoundResponse | RangeNotSatisfiableResponse>(
+ sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSourceStream>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSourceStream>>,
+          TError,
+          Awaited<ReturnType<typeof getSourceStream>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Serves the original file with byte-range support for direct playback.
+ * @summary Stream the original media file
+ */
+export function useGetSourceStream<TData = Awaited<ReturnType<typeof getSourceStream>>, TError = UnauthorizedResponse | NotFoundResponse | RangeNotSatisfiableResponse>(
+ sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSourceStream>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Serves the original file with byte-range support for direct playback.
+ * @summary Stream the original media file
+ */
+export function useGetSourceStream<TData = Awaited<ReturnType<typeof getSourceStream>>, TError = UnauthorizedResponse | NotFoundResponse | RangeNotSatisfiableResponse>(
+ sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSourceStream>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSourceStreamQueryOptions(sourceId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type createSheetResponse200 = {
+  data: Sheet
+  status: 200
+}
+
+export type createSheetResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type createSheetResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createSheetResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type createSheetResponse415 = {
+  data: UnsupportedMediaResponse
+  status: 415
+}
+
+export type createSheetResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createSheetResponseSuccess = (createSheetResponse200) & {
+  headers: Headers;
+};
+export type createSheetResponseError = (createSheetResponse400 | createSheetResponse401 | createSheetResponse404 | createSheetResponse415 | createSheetResponse503) & {
+  headers: Headers;
+};
+
+export type createSheetResponse = (createSheetResponseSuccess | createSheetResponseError)
+
+export const getCreateSheetUrl = (sourceId: string,) => {
+
+
+
+
+  return `/v1/sources/${sourceId}/sheets`
+}
+
+/**
+ * @summary Generate or reuse a uniform contact sheet
+ */
+export const createSheet = async (sourceId: string,
+    createSheetRequest?: CreateSheetRequest, options?: Parameters<typeof customFetch>[1]): Promise<createSheetResponse> => {
+
+  return customFetch<createSheetResponse>(getCreateSheetUrl(sourceId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createSheetRequest)
+  }
+);}
+
+
+
+
+
+export const getCreateSheetMutationKey = () => ['createSheet'] as const;
+
+export const getCreateSheetMutationOptions = <TError = BadRequestResponse | UnauthorizedResponse | NotFoundResponse | UnsupportedMediaResponse | ServiceUnavailableResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSheet>>, TError,CreateSheetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSheet>>, TError,CreateSheetMutationVariables, TContext> => {
+
+const mutationKey = getCreateSheetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSheet>>, CreateSheetMutationVariables> = (props) => {
+          const {sourceId,data} = props ?? {};
+
+          return  createSheet(sourceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSheetMutationResult = NonNullable<Awaited<ReturnType<typeof createSheet>>>
+    export type CreateSheetMutationBody = CreateSheetRequest | undefined
+    export type CreateSheetMutationError = BadRequestResponse | UnauthorizedResponse | NotFoundResponse | UnsupportedMediaResponse | ServiceUnavailableResponse
+    export type CreateSheetMutationVariables = {sourceId: string;data?: CreateSheetRequest}
+
+    /** @summary Generate or reuse a uniform contact sheet */
+export const useCreateSheet = <TError = BadRequestResponse | UnauthorizedResponse | NotFoundResponse | UnsupportedMediaResponse | ServiceUnavailableResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSheet>>, TError,CreateSheetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createSheet>>,
+        TError,
+        CreateSheetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateSheetMutationOptions(options), queryClient);
+    }
+
+export type getSheetResponse200 = {
+  data: Sheet
+  status: 200
+}
+
+export type getSheetResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getSheetResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getSheetResponseSuccess = (getSheetResponse200) & {
+  headers: Headers;
+};
+export type getSheetResponseError = (getSheetResponse401 | getSheetResponse404) & {
+  headers: Headers;
+};
+
+export type getSheetResponse = (getSheetResponseSuccess | getSheetResponseError)
+
+export const getGetSheetUrl = (assetId: string,) => {
+
+
+
+
+  return `/v1/sheets/${assetId}`
+}
+
+/**
+ * @summary Fetch sheet metadata by asset id
+ */
+export const getSheet = async (assetId: string, options?: Parameters<typeof customFetch>[1]): Promise<getSheetResponse> => {
+
+  return customFetch<getSheetResponse>(getGetSheetUrl(assetId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSheetQueryKey = (assetId: string,) => {
+    return [
+    `/v1/sheets/${assetId}`
+    ] as const;
+    }
+
+
+export const getGetSheetQueryOptions = <TData = Awaited<ReturnType<typeof getSheet>>, TError = UnauthorizedResponse | NotFoundResponse>(assetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSheet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSheetQueryKey(assetId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSheet>>> = ({ signal }) => getSheet(assetId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: assetId !== null && assetId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSheet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSheetQueryResult = NonNullable<Awaited<ReturnType<typeof getSheet>>>
+export type GetSheetQueryError = UnauthorizedResponse | NotFoundResponse
+
+
+/** @summary Fetch sheet metadata by asset id */
+export function useGetSheet<TData = Awaited<ReturnType<typeof getSheet>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ assetId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSheet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSheet>>,
+          TError,
+          Awaited<ReturnType<typeof getSheet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Fetch sheet metadata by asset id */
+export function useGetSheet<TData = Awaited<ReturnType<typeof getSheet>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ assetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSheet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSheet>>,
+          TError,
+          Awaited<ReturnType<typeof getSheet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Fetch sheet metadata by asset id */
+export function useGetSheet<TData = Awaited<ReturnType<typeof getSheet>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ assetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSheet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Fetch sheet metadata by asset id */
+export function useGetSheet<TData = Awaited<ReturnType<typeof getSheet>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ assetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSheet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSheetQueryOptions(assetId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type getAssetResponse200 = {
+  data: Blob
+  status: 200
+}
+
+export type getAssetResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getAssetResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getAssetResponseSuccess = (getAssetResponse200) & {
+  headers: Headers;
+};
+export type getAssetResponseError = (getAssetResponse401 | getAssetResponse404) & {
+  headers: Headers;
+};
+
+export type getAssetResponse = (getAssetResponseSuccess | getAssetResponseError)
+
+export const getGetAssetUrl = (assetId: string,) => {
+
+
+
+
+  return `/v1/assets/${assetId}`
+}
+
+/**
+ * @summary Fetch an immutable generated asset
+ */
+export const getAsset = async (assetId: string, options?: Parameters<typeof customFetch>[1]): Promise<getAssetResponse> => {
+
+  return customFetch<getAssetResponse>(getGetAssetUrl(assetId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAssetQueryKey = (assetId: string,) => {
+    return [
+    `/v1/assets/${assetId}`
+    ] as const;
+    }
+
+
+export const getGetAssetQueryOptions = <TData = Awaited<ReturnType<typeof getAsset>>, TError = UnauthorizedResponse | NotFoundResponse>(assetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAsset>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAssetQueryKey(assetId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAsset>>> = ({ signal }) => getAsset(assetId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: assetId !== null && assetId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAsset>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAssetQueryResult = NonNullable<Awaited<ReturnType<typeof getAsset>>>
+export type GetAssetQueryError = UnauthorizedResponse | NotFoundResponse
+
+
+/** @summary Fetch an immutable generated asset */
+export function useGetAsset<TData = Awaited<ReturnType<typeof getAsset>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ assetId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAsset>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAsset>>,
+          TError,
+          Awaited<ReturnType<typeof getAsset>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Fetch an immutable generated asset */
+export function useGetAsset<TData = Awaited<ReturnType<typeof getAsset>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ assetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAsset>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAsset>>,
+          TError,
+          Awaited<ReturnType<typeof getAsset>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Fetch an immutable generated asset */
+export function useGetAsset<TData = Awaited<ReturnType<typeof getAsset>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ assetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAsset>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Fetch an immutable generated asset */
+export function useGetAsset<TData = Awaited<ReturnType<typeof getAsset>>, TError = UnauthorizedResponse | NotFoundResponse>(
+ assetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAsset>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAssetQueryOptions(assetId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

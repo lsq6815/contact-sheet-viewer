@@ -1,17 +1,20 @@
 # Contact Sheet Viewer
 
-按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 搭建的可运行前后端脚手架，作为 M0 的工程基线。
+按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 M0 工程基线。
 
-当前版本只包含工程骨架与最小链路：
+当前已实现 M0 链路：
 
 - Go 本地服务：`/healthz`、`/v1/capabilities`、`/v1/session`
+- 本地媒体 Source 注册、ffprobe 探测、路径白名单、LRU 注册表
+- 原始媒体直放（`GET /v1/sources/{id}/stream`，支持 Range/ETag）
+- uniform contact sheet：FFmpeg 抽帧、Go 侧 JPEG 拼图、内容寻址缓存
+- React 播放器与拼图网格：打开本地路径、播放、12 格拼图、当前格高亮、点击 seek
 - OpenAPI 3.1 契约，生成 Go strict server 与 TypeScript React Query 客户端
-- React 应用壳：播放器占位、contact sheet 占位网格、服务端能力面板
 - 配置优先级、结构化日志、请求 ID、优雅关闭、Host/Origin 校验、Cookie 会话、CSRF、安全响应头
-- Go 单测、Vitest、Playwright 冒烟、golangci-lint、ESLint、Prettier、TypeScript 检查
+- Go 单测、Vitest、Playwright 端到端、golangci-lint、ESLint、Prettier、TypeScript 检查
 - 单二进制构建，前端产物通过 `go:embed` 打入
 
-媒体探测、拼图、转码、路径注册、播放会话等业务能力留待 M0 实现。
+上传、jobs/SSE、remux/HLS 转码、动图与场景/关键帧采样属于后续里程碑。
 
 ## 技术栈
 
@@ -36,9 +39,13 @@
 ├── cmd/csviewer/             # 进程入口
 ├── internal/
 │   ├── api/                  # 路由、中间件、strict handler、生成的 Go 代码
+│   ├── cache/                # 内容寻址拼图资产缓存
 │   ├── config/               # flag > env > TOML > 默认值
+│   ├── media/                # ffprobe 调用、探测模型与播放建议
 │   ├── platform/             # FFmpeg 发现、打开浏览器
 │   ├── session/              # 内存会话与 CSRF
+│   ├── sheet/                # uniform 采样、抽帧、JPEG 拼图与分页
+│   ├── sources/              # 路径校验、指纹、LRU Source 注册表
 │   └── webui/                # go:embed 前端产物与 SPA fallback
 ├── web/                      # React 应用、Orval 配置、Playwright
 ├── scripts/smoke.sh          # 启动二进制并校验 HTTP/UI
@@ -51,7 +58,7 @@
 - Windows / macOS / Linux
 - [Scoop](https://scoop.sh/)（Windows 推荐）
 - Git
-- FFmpeg 与 ffprobe（可选，缺失时服务仍可启动）
+- FFmpeg 与 ffprobe（探测与拼图需要；缺失时服务仍可启动，相关端点返回 `ffmpeg_unavailable`）
 - 网络可访问 Go module proxy、npm registry、Playwright 下载源
 
 ### 安装工具链（Windows）
@@ -107,7 +114,7 @@ task build
 | `task test` | Go 单测 + Vitest |
 | `task build` | 构建前端、同步 embed 目录、编译 `dist/csviewer(.exe)` |
 | `task smoke` | 启动二进制，校验 health、session、capabilities、内嵌 UI 后退出 |
-| `task e2e` | Playwright 打开页面并断言标题、能力区、无 console error |
+| `task e2e` | Playwright 打开本地 MP4，断言 12 格拼图、播放与点击 seek |
 | `task ci` | 依次执行 gen、lint、test、build、smoke、e2e |
 
 ## 配置
@@ -124,6 +131,9 @@ task build
 | `--ffmpeg` | `FFMPEG_PATH` | 自动发现 | ffmpeg 路径 |
 | `--ffprobe` | `FFPROBE_PATH` | 自动发现 | ffprobe 路径 |
 | `--token` | `CSVIEWER_TOKEN` | 随机生成 | 非浏览器客户端 Bearer token |
+| `--allow-root` | `CSVIEWER_ALLOW_ROOTS` | 用户主目录 | 允许打开的媒体根目录，可重复；环境变量用路径分隔符分隔 |
+| `--max-tiles` | `CSVIEWER_MAX_TILES` | `500` | 单张拼图最大格数 |
+| `--extract-workers` | `CSVIEWER_EXTRACT_WORKERS` | `4` | 并行抽帧进程数 |
 | `--config` | `CSVIEWER_CONFIG` | `config.toml`（存在时） | TOML 配置 |
 
 复制 [config.example.toml](config.example.toml) 为 `config.toml` 可按文件配置。`config.toml` 已被忽略，不会提交。
@@ -135,6 +145,15 @@ task build
 | GET | `/healthz` | 健康状态、版本、FFmpeg 可用性 |
 | GET | `/v1/session` | 创建会话，设置 HttpOnly Cookie，返回 CSRF token |
 | GET | `/v1/capabilities` | 版本、Go 版本、FFmpeg 信息、features、limits |
+| POST | `/v1/sources` | 注册本地路径并同步探测，返回 Source |
+| GET | `/v1/sources/{id}` | 查询已注册 Source 与 probe |
+| DELETE | `/v1/sources/{id}` | 注销 Source，不删除源文件 |
+| GET | `/v1/sources/{id}/stream` | 原始媒体直放，支持 Range/ETag |
+| POST | `/v1/sources/{id}/sheets` | 生成或复用 uniform 拼图，命中缓存直接返回 200 |
+| GET | `/v1/sheets/{assetId}` | 拼图元数据（tiles、sheets） |
+| GET | `/v1/assets/{assetId}` | 不可变 JPEG 资产，`Cache-Control: immutable` |
+
+M0 的拼图请求是同步的；未命中缓存时在请求内完成抽帧与合成，返回 200 + Asset。异步 202 + job 留待 M1。
 
 浏览器流程：先请求 `/v1/session`，后续 `/v1/*` 请求自动携带 Cookie；写请求需附加 `X-CSRF-Token`。非浏览器客户端可使用 `Authorization: Bearer <token>`，token 在启动时通过 stdout 握手 JSON 输出：
 
@@ -168,7 +187,9 @@ task e2e
 - 校验 `Host`，拒绝未知主机，降低 DNS rebinding 风险
 - 浏览器使用 `HttpOnly; SameSite=Strict` 会话 Cookie + CSRF 双提交
 - 全局安全响应头（CSP、nosniff、no-referrer、X-Frame-Options）
-- 当前没有文件访问端点；路径白名单、上传限制等随 M0 业务端点一起实现
+- 文件访问受允许根目录限制，默认只允许用户主目录；`EvalSymlinks` 后做前缀校验
+- 读取本地文件只使用 `exec.Command` 参数数组，不经过 shell
+- 上传端点尚未实现，上传大小限制留待 M1
 
 ## 说明
 

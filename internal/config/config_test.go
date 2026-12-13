@@ -24,6 +24,15 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.LogLevel != "info" {
 		t.Errorf("LogLevel = %q, want info", cfg.LogLevel)
 	}
+	if cfg.MaxTiles != 500 {
+		t.Errorf("MaxTiles = %d, want 500", cfg.MaxTiles)
+	}
+	if cfg.ExtractWorkers != 4 {
+		t.Errorf("ExtractWorkers = %d, want 4", cfg.ExtractWorkers)
+	}
+	if len(cfg.AllowRoots) == 0 {
+		t.Error("AllowRoots is empty, want the user home directory")
+	}
 }
 
 func TestLoadPrecedence(t *testing.T) {
@@ -77,5 +86,71 @@ func TestLoadMissingExplicitConfig(t *testing.T) {
 	_, err := Load([]string{"--config", filepath.Join(t.TempDir(), "missing.toml")}, func(string) string { return "" })
 	if err == nil {
 		t.Fatal("Load() error = nil, want an error")
+	}
+}
+
+func TestLoadMediaSettings(t *testing.T) {
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+
+	cfg, err := Load(
+		[]string{"--max-tiles", "64", "--extract-workers", "2", "--allow-root", rootA, "--allow-root", rootB},
+		func(string) string { return "" },
+	)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.MaxTiles != 64 {
+		t.Errorf("MaxTiles = %d, want 64", cfg.MaxTiles)
+	}
+	if cfg.ExtractWorkers != 2 {
+		t.Errorf("ExtractWorkers = %d, want 2", cfg.ExtractWorkers)
+	}
+	for _, root := range []string{rootA, rootB} {
+		found := false
+		for _, allowed := range cfg.AllowRoots {
+			if allowed == root {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("AllowRoots %v does not contain %s", cfg.AllowRoots, root)
+		}
+	}
+}
+
+func TestLoadMediaSettingsFromEnv(t *testing.T) {
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	env := map[string]string{
+		"CSVIEWER_MAX_TILES":       "32",
+		"CSVIEWER_EXTRACT_WORKERS": "3",
+		"CSVIEWER_ALLOW_ROOTS":     rootA + string(os.PathListSeparator) + rootB,
+	}
+
+	cfg, err := Load(nil, func(key string) string { return env[key] })
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.MaxTiles != 32 {
+		t.Errorf("MaxTiles = %d, want 32", cfg.MaxTiles)
+	}
+	if cfg.ExtractWorkers != 3 {
+		t.Errorf("ExtractWorkers = %d, want 3", cfg.ExtractWorkers)
+	}
+	for _, root := range []string{rootA, rootB} {
+		found := false
+		for _, allowed := range cfg.AllowRoots {
+			if allowed == root {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("AllowRoots %v does not contain %s", cfg.AllowRoots, root)
+		}
 	}
 }
