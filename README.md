@@ -3,30 +3,20 @@
 [![CI](https://github.com/lsq6815/contact-sheet-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/lsq6815/contact-sheet-viewer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 v1.0.0（M0–M3）工程基线。
+Contact Sheet Viewer 是一个本地媒体审片工具：打开视频或动图后，一边播放，一边生成按时间、场景或关键帧采样的缩略图拼版（contact sheet）。你可以一眼看清整段素材的内容分布；视频中点击缩略图即可跳到对应时间点，动图会自动循环播放。它适合快速筛选素材、检查动图，以及预览 ProRes、HEVC、MKV 等浏览器不原生支持的格式；提供浏览器界面、命令行和 Windows 桌面应用，所有处理都在本机完成。
 
-当前已实现 M0–M3 链路：
+主要功能：
 
-- Go 本地服务：`/healthz`、`/v1/capabilities`、`/v1/session`
-- 本地媒体 Source 注册、ffprobe 探测、路径白名单、LRU 注册表
-- 打开方式：本地路径、系统文件选择器（上传到缓存）、页面拖拽（上传到缓存）
-- 原始媒体直放（`GET /v1/sources/{id}/stream`，支持 Range/ETag）
-- contact sheet 采样：uniform / interval / scene / keyframe 四种策略，FFmpeg 抽帧、Go 侧 JPEG 拼图、内容寻址缓存
-- 异步拼图任务：未命中缓存返回 `202 + Job`，命中返回 `200 + Sheet`；任务进度、SSE、取消
-- 播放兜底：remux（`-c copy + faststart`）与 HLS fMP4 转码会话，硬件编码器探测与 `libx264` 回退
-- 能力协商：前端按 RFC 6381 上报容器/编解码能力，后端决定 `direct`/`remux`/`hls`/`native_image`/`unsupported`
-- 动图：GIF/APNG/WebP 以 `<img>` 原生循环播放
-- React 播放器与拼图网格：拖拽/选择文件/输入路径打开、播放、12 格首屏、当前格高亮、点击 seek、转码/HLS 播放、任务进度与取消
-- 审片交互：12/24/48/96 密度预设与列数调整、DPR 感知 tileWidth、悬停放大预览、逐帧与 §8.6 快捷键、单页 JPEG / 多页 zip 导出
-- HDR/alpha：probe 标记、HDR HLS tonemap 能力探测与无能力时的降级提示、alpha 转码丢失提示
-- CLI：`csviewer probe`、`csviewer sheet`、`csviewer cache clear`，复用 Go core 且不启动 HTTP
-- Tauri 桌面壳：打包 `csviewer` sidecar，主窗口加载本地服务 UI，原生文件对话框，单实例，Windows NSIS 安装包
-- OpenAPI 3.1 契约，生成 Go strict server 与 TypeScript React Query 客户端
-- 配置优先级、结构化日志、请求 ID、优雅关闭、Host/Origin 校验、Cookie 会话、CSRF、安全响应头
-- Go 单测、Vitest、Playwright 端到端、golangci-lint、ESLint、Prettier、TypeScript 检查
-- 单二进制构建，前端产物通过 `go:embed` 打入
+- **一眼浏览整段素材**：打开视频或动图后自动生成缩略图拼版，可按固定间隔、场景变化或关键帧重新采样；长素材也能快速定位，生成过程显示进度并可取消。
+- **播放与拼图联动**：点击任意缩略图跳到对应时间，当前播放位置高亮；悬停可放大查看，支持逐帧、快捷键和全屏。
+- **兼容专业格式**：ProRes、HEVC、MKV 等浏览器不原生支持的素材，会自动转换成可播放的视频。
+- **按审片习惯调整视图**：12/24/48/96 格密度、列数可调，高分屏下自动使用更清晰的缩略图；可导出单页 JPEG，多页时打包为 zip。
+- **打开方式灵活**：输入本地路径、使用系统文件选择器或直接拖拽；桌面版可直接选择本地文件，不必复制大文件。
+- **动图与画面提示**：GIF/APNG/WebP 循环播放；高动态范围（HDR）、透明通道等特殊情况会给出提示。
+- **本地优先**：默认只允许本机访问，文件读取限制在指定目录，不需要账号或上传到云端。
+- **三种使用方式**：浏览器界面、命令行工具（探测素材、生成拼图、清理缓存）和 Windows 桌面应用。
 
-Tauri 自动更新、Docker 与可选服务端模式留待后续。
+桌面自动更新、在服务器上运行等能力仍在规划中。
 
 ## 技术栈
 
