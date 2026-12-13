@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val appVersionName = rootProject.file("../VERSION").readText().trim()
+val versionParts = appVersionName.split(".").map { it.toInt() }
+require(versionParts.size == 3) { "VERSION must be MAJOR.MINOR.PATCH, got $appVersionName" }
+val appVersionCode = versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]
+
 android {
     namespace = "dev.csviewer.android"
     compileSdk = 36
@@ -11,17 +16,30 @@ android {
         applicationId = "dev.csviewer.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
     }
 
+    signingConfigs {
+        val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+        if (!keystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
 

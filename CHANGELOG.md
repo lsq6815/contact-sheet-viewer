@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add WebView shell with bundled backend and FFmpeg
 - Apply viewfinder logo across web, Android, and desktop
 
+### Changed
+
+- Publish a signed Android APK from the release workflow
+
 ### Fixed
 
 - Probe hardware encoders before transcoding

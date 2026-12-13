@@ -196,6 +196,14 @@ tasks:
       - cp android/app/build/outputs/apk/debug/app-debug.apk dist/android/csviewer-debug.apk
     sh: bash
 
+  android:apk:
+    desc: Build and package a signed Android release APK (ANDROID_KEYSTORE_* env vars)
+    deps: [android:backend, android:ffmpeg]
+    cmds:
+      - bash scripts/android/gradle.sh :app:assembleRelease
+      - bash scripts/android/package-apk.sh
+    sh: bash
+
   android:install:
     desc: Install the Android debug APK on the connected device
     deps: [android:build]

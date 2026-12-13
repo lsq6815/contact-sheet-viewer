@@ -33,6 +33,7 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
       has_desktop: ${{ steps.meta.outputs.has_desktop }}
+      has_android: ${{ steps.meta.outputs.has_android }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,6 +91,11 @@ jobs:
               echo "has_desktop=true"
             else
               echo "has_desktop=false"
+            fi
+            if [ -f scripts/android/package-apk.sh ]; then
+              echo "has_android=true"
+            else
+              echo "has_android=false"
             fi
           } >> "$GITHUB_OUTPUT"
 
@@ -222,9 +228,89 @@ jobs:
           path: desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
 
+  build-android:
+    needs: verify
+    if: needs.verify.outputs.has_android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platforms;android-36
+            build-tools;35.0.0
+            build-tools;36.0.0
+            ndk;27.1.12297006
+
+      - name: Install Task
+        run: |
+          go install github.com/go-task/task/v3/cmd/task@v3.55.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install frontend dependencies
+        run: pnpm -C web install --frozen-lockfile
+
+      - name: Run Android unit tests
+        run: task android:test
+
+      - name: Cache Android FFmpeg build
+        uses: actions/cache@v4
+        with:
+          path: |
+            android/app/src/main/jniLibs/arm64-v8a/libffmpeg.so
+            android/app/src/main/jniLibs/arm64-v8a/libffprobe.so
+          key: ffmpeg-android-7.1.1-${{ hashFiles('scripts/android/build-ffmpeg.sh', 'scripts/android/ffmpeg-library-rsp.patch') }}
+
+      - name: Build signed APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 is not configured; create a release keystore and add the ANDROID_* secrets (see README)" >&2
+            exit 1
+          fi
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+          task android:apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/android/*.apk
+          if-no-files-found: error
+
   release:
-    needs: [verify, build-cli, build-desktop]
-    if: always() && needs.verify.result == 'success' && needs.build-cli.result == 'success' && (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped')
+    needs: [verify, build-cli, build-desktop, build-android]
+    if: always() && needs.verify.result == 'success' && needs.build-cli.result == 'success' && (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped') && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -242,10 +328,16 @@ jobs:
           name: desktop-windows
           path: release
 
+      - uses: actions/download-artifact@v4
+        if: needs.build-android.result == 'success'
+        with:
+          name: android-apk
+          path: release
+
       - name: Checksums
         run: |
           cd release
-          find . -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.exe' \) -print0 \
+          find . -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.exe' -o -name '*.apk' \) -print0 \
             | sort -z | xargs -0 sha256sum > SHA256SUMS
           cat SHA256SUMS
 
@@ -257,7 +349,7 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t files < <(find release -type f \
-            \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.exe' -o -name 'SHA256SUMS' \) | sort)
+            \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.exe' -o -name '*.apk' -o -name 'SHA256SUMS' \) | sort)
 
           flags=(--title "$TAG" --verify-tag)
           if [[ "$TAG" == *-* ]]; then

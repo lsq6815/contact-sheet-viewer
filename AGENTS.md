@@ -21,7 +21,7 @@ scoop install go task golangci-lint pnpm
 
 - 基线工具链：Go 1.27+、Task 3.55+、golangci-lint 2.16+、pnpm 12+、Node 26+、FFmpeg/ffprobe（外置；探测、拼图与转码需要）。发布包不内置 FFmpeg，需用户自行安装或通过路径指定。
 - 桌面壳额外需要 Rust（MSVC 工具链）、Microsoft C++ Build Tools 与 WebView2 Runtime；Windows 上可用 `scoop install rustup` 与 `winget install Microsoft.VisualStudio.2022.BuildTools` 安装。
-- Android 壳额外需要 JDK 17+、Android SDK（platform 36、build-tools 36）、NDK 27、GNU make、Rust 不需要；`ANDROID_HOME` 默认探测 `%LOCALAPPDATA%\Android\Sdk`，也可显式设置。真机验证需要 `adb`（`$ANDROID_HOME/platform-tools`）与一台已授权设备。
+- Android 壳额外需要 JDK 17+、Android SDK（platform 36、build-tools 36）、NDK 27、GNU make、Rust 不需要；`ANDROID_HOME` 默认探测 `%LOCALAPPDATA%\Android\Sdk`（非 Windows 主机用 `$ANDROID_HOME` 或 `$HOME/Android/Sdk`），也可显式设置。构建脚本按主机自动选择 NDK 工具链，Linux/macOS/Windows 均可交叉编译。真机验证需要 `adb`（`$ANDROID_HOME/platform-tools`）与一台已授权设备。
 - Android 的 FFmpeg/ffprobe 由 `scripts/android/build-ffmpeg.sh` 用 NDK 从源码交叉编译并固定 SHA256；不要改用来源不明的预编译包。
 - 桌面任务通过 `scripts/with-rust.sh` 查找 `cargo`，兼容 PATH 未刷新的 Scoop rustup 安装；脚本仍找不到时先重开终端。
 - 网络受限时 Go 模块可使用 `GOPROXY=https://goproxy.cn,direct`；Playwright 浏览器可使用 `PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright`。这类环境配置不要写入仓库。
@@ -86,6 +86,7 @@ scripts/with-rust.sh  定位 cargo，兼容 Scoop rustup
 | `task desktop:selftest` | 运行打包 exe 的 sidecar 自检 |
 | `task desktop:ci` | 桌面测试 + 构建 + 自检 |
 | `task android:build` | 交叉编译 Go/FFmpeg 并构建 Android debug APK |
+| `task android:apk` | 构建并打包正式签名的 Android release APK（`ANDROID_KEYSTORE_*`） |
 | `task android:test` | Android Kotlin 单元测试 |
 | `task android:install` | 构建并通过 ADB 安装 debug APK |
 | `task android:verify` | 构建、安装并在真机上验证健康检查、UI、拼图与播放 |
@@ -137,14 +138,14 @@ scripts/with-rust.sh  定位 cargo，兼容 Scoop rustup
 - FFmpeg 的 `ffbuild/library.mak` 必须通过 `scripts/android/ffmpeg-library-rsp.patch` 使用 `$(file ...)` 响应文件归档，避免 Windows 命令行长度限制；构架脚本会自动应用该补丁。
 - 后端通过 `serve --port 0 --open=false --exit-on-stdin-close` 启动，父进程退出时 stdin 关闭并触发优雅关闭；stdout 只用于握手 JSON。
 - Android 默认只监听 `127.0.0.1`，不放开 LAN、不加明文全局放行；`network_security_config` 只允许回环明文。
-- 构建用 `task android:build`，验证用 `task android:verify`（真实设备 + ADB）；不得用模拟器或伪造截图代替。
+- 构建用 `task android:build`，验证用 `task android:verify`（真实设备 + ADB）；不得用模拟器或伪造截图代替。发布用 `task android:apk`：APK 的 `versionName`/`versionCode` 由根目录 `VERSION` 推导，release 签名从 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 读取，打包脚本会用 `apksigner verify` 拒绝未签名产物；keystore 不提交（`.gitignore` 已忽略 `*.jks`/`*.keystore`）。
 
 ### 版本
 
 - 根目录 `VERSION` 是权威版本源；`Taskfile.yml`、`web/package.json`、`api/openapi.yaml` 的版本必须与它一致。
 - 发布使用 `task bump-version -- patch|minor|major|auto|X.Y.Z`：更新版本、按 Conventional Commits 写入 `CHANGELOG.md` 新小节、运行 `task gen`、创建提交与注解 tag，不 push 远程。提交/打 tag 前要求工作树干净且已配置 `git user.name` / `user.email`。
 - 预演与拆分：`--dry-run` 只展示变更；`--no-git` 更新文件并生成客户端，但不提交、不打 tag。
-- 推送 `v*` tag 会触发 `.github/workflows/release.yml`：校验 tag 与 `VERSION`、运行 `task ci`、构建 CLI 多平台压缩包与（存在 `desktop/` 时）Windows NSIS 安装包，并创建 GitHub Release。已有 tag 用 `gh workflow run release.yml -f tag=vX.Y.Z` 补发；旧 tag 可加 `-f run_tests=false` 只构建产物。
+- 推送 `v*` tag 会触发 `.github/workflows/release.yml`：校验 tag 与 `VERSION`、运行 `task ci`、构建 CLI 多平台压缩包、（存在 `desktop/` 时）Windows NSIS 安装包与（tag 含 `scripts/android/package-apk.sh` 时）在 Linux runner 交叉编译的签名 release APK，并创建 GitHub Release。APK 签名的 4 个 secret 为 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，缺失时 `build-android` job 失败。已有 tag 用 `gh workflow run release.yml -f tag=vX.Y.Z` 补发；旧 tag 可加 `-f run_tests=false` 只构建产物。
 - `auto` 按 Conventional Commits 推导：`feat` → minor，`fix`/`perf` → patch，`!` 或 `BREAKING CHANGE` → major，其余类型不升级；扫描最近 `v*` tag，没有 tag 时从最后一次修改 `VERSION` 的提交开始。
 - `CHANGELOG.md` 采用 Keep a Changelog 格式；新小节从最近 `v*` tag 之后的提交生成，`chore`/`docs`/`test`/`style`/`build`/`ci` 不写入，breaking change 标记 `**BREAKING**`。
 - 不要只手工修改其中一处版本；`task version:check` 会在 lint 中校验版本声明与 CHANGELOG 最新小节的一致性（CHANGELOG 不存在时跳过，兼容旧 tag 补发）。

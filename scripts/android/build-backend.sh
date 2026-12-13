@@ -6,8 +6,13 @@ source "$ROOT/scripts/android/env.sh"
 
 VERSION="$(cat "$ROOT/VERSION")"
 API="${ANDROID_API:-26}"
-TOOLCHAIN="$(printf '%s' "$ANDROID_NDK_HOME" | tr '\\' '/')/toolchains/llvm/prebuilt/windows-x86_64"
+TOOLCHAIN="$ANDROID_TOOLCHAIN"
 mkdir -p "$JNI_DIR"
+
+if [ ! -d "$TOOLCHAIN" ]; then
+  echo "error: Android NDK toolchain not found at $TOOLCHAIN" >&2
+  exit 1
+fi
 
 if [ ! -f "$ROOT/internal/webui/dist/index.html" ]; then
   echo "error: internal/webui/dist/index.html is missing; run 'task sync:ui' first" >&2
@@ -16,8 +21,8 @@ fi
 
 # Android 16+ checks native ELF LOAD alignment. Go's internal linker emits 4 KB
 # segments, so link this one binary with the NDK clang and 16 KB page flags.
-export CC="$TOOLCHAIN/bin/clang.exe"
-export CXX="$TOOLCHAIN/bin/clang++.exe"
+export CC="$TOOLCHAIN/bin/clang$NDK_EXE"
+export CXX="$TOOLCHAIN/bin/clang++$NDK_EXE"
 export CGO_CFLAGS="--target=aarch64-linux-android${API} --sysroot=$TOOLCHAIN/sysroot"
 export CGO_LDFLAGS="--target=aarch64-linux-android${API} --sysroot=$TOOLCHAIN/sysroot -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 

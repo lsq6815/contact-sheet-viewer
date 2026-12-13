@@ -30,6 +30,8 @@ web/coverage/
 .env.*
 !.env.example
 /config.toml
+*.jks
+*.keystore
 
 # Editors and OS
 .idea/

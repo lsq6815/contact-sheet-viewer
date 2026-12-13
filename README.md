@@ -169,6 +169,7 @@ task desktop:ci        # 测试 + 构建 + 自检
 
 ```bash
 task android:build    # 交叉编译 Go 与 LGPL FFmpeg，构建 debug APK
+task android:apk      # 构建正式签名 release APK（需要 ANDROID_KEYSTORE_* 环境变量）
 task android:test     # Kotlin 单元测试
 task android:install  # adb install -r
 task android:verify   # 真机端到端验证
@@ -176,9 +177,22 @@ task android:verify   # 真机端到端验证
 
 产物：
 
-- APK：`dist/android/csviewer-debug.apk`
+- Debug APK：`dist/android/csviewer-debug.apk`
+- Release APK：`dist/android/csviewer_<version>_android_arm64.apk`（`task android:apk` 生成，打包前用 `apksigner verify` 校验签名）
 - FFmpeg/ffprobe：`android/app/src/main/jniLibs/arm64-v8a/libffmpeg.so`、`libffprobe.so`（构建产物，不提交）
 - 验证证据：`.tmp/android-verify/`（报告、截图、logcat、拼图 JPEG，不提交）
+
+APK 的 `versionName` / `versionCode` 直接读取根目录 `VERSION`（`versionCode = major * 10000 + minor * 100 + patch`，例如 `2.0.0` 对应 `20000`），不需要在 Gradle 中单独维护。release 签名由环境变量提供，缺失时 `assembleRelease` 只会产出未签名 APK，打包脚本会拒绝继续：
+
+```bash
+export ANDROID_KEYSTORE_PATH=/path/to/release.jks
+export ANDROID_KEYSTORE_PASSWORD=...
+export ANDROID_KEY_ALIAS=...
+export ANDROID_KEY_PASSWORD=...
+task android:apk
+```
+
+Android 构建脚本按主机自动选择 NDK 工具链（Linux/macOS 用 `linux-x86_64`/`darwin-x86_64`，Windows 用 `windows-x86_64` 并带 `.exe` 后缀），因此 CI 可以在 Linux runner 上完成交叉编译。
 
 FFmpeg 由 `scripts/android/build-ffmpeg.sh` 使用 NDK 27 从固定版本源码交叉编译，禁用 GPL 组件与转码所需的 `libx264`；Android 端以直放/remux 与拼图为主，HLS 转码不是当前验证门。Go 后端在 Android 构建中使用 NDK clang 外部链接，FFmpeg 链接带 `-Wl,-z,max-page-size=16384`，三个原生库在 APK 中均为 16 KB ELF 对齐。Android 端媒体打开使用 WebView 的 `<input type=file>` 上传链路，不新增绕过允许根目录的读取路径。
 
@@ -207,6 +221,7 @@ FFmpeg 由 `scripts/android/build-ffmpeg.sh` 使用 NDK 27 从固定版本源码
 | `task desktop:selftest` | 运行打包 exe 的 sidecar 自检 |
 | `task desktop:ci` | 桌面测试 + 构建 + 自检 |
 | `task android:build` | 交叉编译 Go/FFmpeg 并构建 Android debug APK |
+| `task android:apk` | 构建并打包正式签名的 Android release APK |
 | `task android:test` | Android Kotlin 单元测试 |
 | `task android:install` | 构建并通过 ADB 安装 debug APK |
 | `task android:verify` | 构建、安装并在真机上验证健康检查、UI、拼图与播放 |
@@ -260,7 +275,32 @@ Task 会先解析自己的参数，传给 bump 工具的 flag 必须放在 `--` 
 2. 在 Linux runner 上运行完整 `task ci`。
 3. 交叉编译 Linux/macOS/Windows × amd64/arm64 的 CLI 压缩包。
 4. 若 tag 包含桌面壳（`desktop/src-tauri`），在 Windows runner 构建 NSIS 安装包。
-5. 生成 `SHA256SUMS`，创建或更新对应 tag 的 GitHub Release。
+5. 若 tag 包含 Android 打包脚本（`scripts/android/package-apk.sh`），在 Linux runner 用 NDK 交叉编译 Go 后端与 LGPL FFmpeg，构建 `arm64-v8a`、正式签名的 release APK。
+6. 生成 `SHA256SUMS`，创建或更新对应 tag 的 GitHub Release。
+
+APK 由 Gradle 使用以下 GitHub Actions secrets 签名；未配置时 `build-android` job 会明确失败，其余资产不受影响：
+
+| Secret | 内容 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | release keystore 的 base64 编码 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
+| `ANDROID_KEY_ALIAS` | key alias |
+| `ANDROID_KEY_PASSWORD` | key 密码 |
+
+创建并配置 release keystore：
+
+```bash
+keytool -genkeypair -keystore csviewer-release.jks -alias csviewer \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Contact Sheet Viewer"
+base64 -w0 csviewer-release.jks > csviewer-release.jks.b64   # macOS: base64 -i csviewer-release.jks
+
+gh secret set ANDROID_KEYSTORE_BASE64 < csviewer-release.jks.b64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+gh secret set ANDROID_KEY_ALIAS --body csviewer
+gh secret set ANDROID_KEY_PASSWORD
+```
+
+keystore 与 base64 文件不要提交（`.gitignore` 已忽略 `*.jks` / `*.keystore`），并妥善备份：更换签名后，已安装的旧版本无法直接覆盖升级。
 
 补发已有 tag 的 release：
 

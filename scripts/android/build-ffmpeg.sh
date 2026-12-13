@@ -14,10 +14,15 @@ CACHE="$ROOT/android/.cache"
 TARBALL="$CACHE/ffmpeg-n${FFMPEG_VERSION}-gitee.tar.gz"
 SRC="$CACHE/ffmpeg-n${FFMPEG_VERSION}"
 BUILD="$CACHE/build-arm64"
-TOOLCHAIN="$(printf '%s' "$ANDROID_NDK_HOME" | tr '\\' '/')/toolchains/llvm/prebuilt/windows-x86_64"
+TOOLCHAIN="$ANDROID_TOOLCHAIN"
 
 if [ ! -d "$ANDROID_NDK_HOME" ]; then
   echo "error: Android NDK not found at $ANDROID_NDK_HOME" >&2
+  exit 1
+fi
+
+if [ ! -d "$TOOLCHAIN" ]; then
+  echo "error: Android NDK toolchain not found at $TOOLCHAIN" >&2
   exit 1
 fi
 
@@ -50,8 +55,8 @@ if ! grep -q '@$@.rsp' ffbuild/library.mak; then
   patch -p1 < "$ROOT/scripts/android/ffmpeg-library-rsp.patch"
 fi
 
-CC="$TOOLCHAIN/bin/clang.exe"
-CXX="$TOOLCHAIN/bin/clang++.exe"
+CC="$TOOLCHAIN/bin/clang$NDK_EXE"
+CXX="$TOOLCHAIN/bin/clang++$NDK_EXE"
 TARGET="aarch64-linux-android${API}"
 
 bash ./configure \
@@ -65,10 +70,10 @@ bash ./configure \
   --cc="$CC" \
   --cxx="$CXX" \
   --host-cc="gcc" \
-  --ar="$TOOLCHAIN/bin/llvm-ar.exe" \
-  --ranlib="$TOOLCHAIN/bin/llvm-ranlib.exe" \
-  --strip="$TOOLCHAIN/bin/llvm-strip.exe" \
-  --nm="$TOOLCHAIN/bin/llvm-nm.exe" \
+  --ar="$TOOLCHAIN/bin/llvm-ar$NDK_EXE" \
+  --ranlib="$TOOLCHAIN/bin/llvm-ranlib$NDK_EXE" \
+  --strip="$TOOLCHAIN/bin/llvm-strip$NDK_EXE" \
+  --nm="$TOOLCHAIN/bin/llvm-nm$NDK_EXE" \
   --sysroot="$TOOLCHAIN/sysroot" \
   --disable-shared \
   --enable-static \
