@@ -1,5 +1,8 @@
 # Contact Sheet Viewer
 
+[![CI](https://github.com/lsq6815/contact-sheet-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/lsq6815/contact-sheet-viewer/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 M3「扩展」工程基线。
 
 当前已实现 M0–M3 链路：
@@ -322,3 +325,7 @@ task desktop:ci
 - Go module 路径暂用 `contact-sheet-viewer`，配置远程仓库后可统一替换。
 - `internal/webui/dist` 只提交 `.gitkeep`；`task build` 会把 `web/dist` 同步进去再编译。
 - 当前 CI 在 Linux 上跑完整验证；Windows/macOS 开发使用同一组 Task 命令。桌面构建只在 Windows 上验证。
+
+## License
+
+[MIT](LICENSE) © 2026 lsq6815
