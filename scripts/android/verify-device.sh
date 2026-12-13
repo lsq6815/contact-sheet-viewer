@@ -225,6 +225,21 @@ esac
 log "- playback: $PLAYBACK_MODE"
 
 log ""
+log "## WebView UI regression"
+UI_MEDIA="/sdcard/Android/data/$PACKAGE/files/verify-ui.mp4"
+adb push "$FIXTURE_WIN" "$UI_MEDIA" >"$OUT/push-ui.txt" 2>&1 || {
+  cat "$OUT/push-ui.txt"
+  fail "failed to push the UI fixture to $UI_MEDIA"
+}
+log "- device fixture: $UI_MEDIA"
+
+UI_SCRIPT="$(cygpath -w "$ROOT/scripts/android/verify-ui.mjs")"
+if ! MSYS_NO_PATHCONV=1 ADB="$ADB" ANDROID_SERIAL="$SERIAL" OUT="$(cygpath -w "$OUT")" PACKAGE="$PACKAGE" DEVICE_MEDIA="$UI_MEDIA" \
+  node "$UI_SCRIPT" 2>&1 | tee -a "$REPORT"; then
+  fail "WebView UI regression failed"
+fi
+
+log ""
 log "## Screen and logs"
 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 adb shell input keyevent 82 >/dev/null 2>&1 || true
