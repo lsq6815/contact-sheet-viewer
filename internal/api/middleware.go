@@ -25,6 +25,7 @@ const (
 	requestIDKey contextKey = iota
 	sessionKey
 	bearerKey
+	httpRequestKey
 )
 
 type problem struct {
@@ -45,6 +46,15 @@ func writeProblem(w http.ResponseWriter, status int, code, detail string) {
 		Status: status,
 		Detail: detail,
 		Code:   code,
+	})
+}
+
+// CaptureRequest makes the request available to strict handlers that need
+// HTTP range semantics or request headers after the generated wrapper unwraps
+// them.
+func CaptureRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), httpRequestKey, r)))
 	})
 }
 
@@ -287,6 +297,11 @@ func bearerFromContext(ctx context.Context) bool {
 func requestID(ctx context.Context) string {
 	id, _ := ctx.Value(requestIDKey).(string)
 	return id
+}
+
+func httpRequestFromContext(ctx context.Context) (*http.Request, bool) {
+	request, ok := ctx.Value(httpRequestKey).(*http.Request)
+	return request, ok
 }
 
 func secureEqual(a, b string) bool {

@@ -80,6 +80,52 @@ func existingFile(path string) string {
 	return path
 }
 
+// H264Encoder is the H.264 encoder selected for transcoding.
+type H264Encoder struct {
+	Name     string
+	Hardware bool
+}
+
+// DetectH264Encoder prefers a platform hardware encoder and falls back to
+// libx264. It returns libx264 when detection fails.
+func DetectH264Encoder(ctx context.Context, ffmpegPath string) H264Encoder {
+	fallback := H264Encoder{Name: "libx264"}
+	if ffmpegPath == "" {
+		return fallback
+	}
+
+	out, err := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-nostdin", "-encoders").Output()
+	if err != nil {
+		return fallback
+	}
+	return parseH264Encoder(string(out))
+}
+
+func parseH264Encoder(output string) H264Encoder {
+	candidates := []H264Encoder{
+		{Name: "h264_videotoolbox", Hardware: true},
+		{Name: "h264_nvenc", Hardware: true},
+		{Name: "h264_qsv", Hardware: true},
+		{Name: "h264_amf", Hardware: true},
+		{Name: "libx264"},
+	}
+
+	available := make(map[string]bool)
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 {
+			available[fields[1]] = true
+		}
+	}
+
+	for _, candidate := range candidates {
+		if available[candidate.Name] {
+			return candidate
+		}
+	}
+	return H264Encoder{Name: "libx264"}
+}
+
 func binaryVersion(path string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

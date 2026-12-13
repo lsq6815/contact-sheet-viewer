@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,36 +12,43 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"contact-sheet-viewer/internal/api/gen"
 	"contact-sheet-viewer/internal/cache"
 	"contact-sheet-viewer/internal/config"
+	"contact-sheet-viewer/internal/jobs"
 	"contact-sheet-viewer/internal/media"
 	"contact-sheet-viewer/internal/platform"
+	"contact-sheet-viewer/internal/playback"
 	"contact-sheet-viewer/internal/sheet"
 	"contact-sheet-viewer/internal/sources"
 )
 
 // Server implements the generated strict OpenAPI interface.
 type Server struct {
-	cfg     config.Config
-	ffmpeg  platform.FFmpegInfo
-	sources *sources.Registry
-	sheets  *sheet.Service
-	logger  *slog.Logger
+	cfg      config.Config
+	ffmpeg   platform.FFmpegInfo
+	sources  *sources.Registry
+	sheets   *sheet.Service
+	jobs     *jobs.Manager
+	playback *playback.Service
+	logger   *slog.Logger
 }
 
 // NewServer builds the API implementation.
-func NewServer(cfg config.Config, ffmpeg platform.FFmpegInfo, registry *sources.Registry, sheets *sheet.Service, logger *slog.Logger) *Server {
+func NewServer(cfg config.Config, ffmpeg platform.FFmpegInfo, registry *sources.Registry, sheets *sheet.Service, jobManager *jobs.Manager, playbackService *playback.Service, logger *slog.Logger) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &Server{
-		cfg:     cfg,
-		ffmpeg:  ffmpeg,
-		sources: registry,
-		sheets:  sheets,
-		logger:  logger,
+		cfg:      cfg,
+		ffmpeg:   ffmpeg,
+		sources:  registry,
+		sheets:   sheets,
+		jobs:     jobManager,
+		playback: playbackService,
+		logger:   logger,
 	}
 }
 
@@ -60,7 +68,7 @@ func (s *Server) GetCapabilities(context.Context, gen.GetCapabilitiesRequestObje
 			Available: s.ffmpeg.Available,
 			Version:   s.ffmpeg.Version,
 		},
-		Features: []string{"health", "capabilities", "session", "sources", "stream", "sheets", "assets"},
+		Features: []string{"health", "capabilities", "session", "sources", "stream", "sheets", "sheet-jobs", "jobs", "assets", "playback", "remux", "hls"},
 		Limits: gen.Limits{
 			MaxTiles:       int32(s.cfg.MaxTiles),
 			MaxUploadBytes: 0,
@@ -140,17 +148,129 @@ func (s *Server) CreateSheet(ctx context.Context, request gen.CreateSheetRequest
 		}
 	}
 
-	result, err := s.sheets.Generate(ctx, sheet.Input{
+	input := sheet.Input{
 		SourceID:    source.ID,
 		Path:        source.Path,
 		Fingerprint: source.Fingerprint,
 		Probe:       source.Probe,
-	}, params)
+	}
+	cached, found, err := s.sheets.Lookup(input, params)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return gen.CreateSheet200JSONResponse(toAPISheet(cached)), nil
+	}
+	if !s.ffmpeg.Available {
+		return nil, sheet.ErrFFmpegUnavailable
+	}
+
+	job := s.jobs.Submit(jobs.Spec{
+		Type:     "sheet",
+		SourceID: source.ID,
+		Run: func(ctx context.Context, report func(jobs.Progress)) (any, error) {
+			return s.sheets.GenerateWithProgress(ctx, input, params, func(progress sheet.Progress) {
+				report(jobs.Progress{
+					Phase:     progress.Phase,
+					Processed: progress.Processed,
+					Total:     progress.Total,
+				})
+			})
+		},
+	})
+
+	return gen.CreateSheet202JSONResponse(toAPIJob(job)), nil
+}
+
+func (s *Server) GetJob(_ context.Context, request gen.GetJobRequestObject) (gen.GetJobResponseObject, error) {
+	job, ok := s.jobs.Get(string(request.JobId))
+	if !ok {
+		return nil, jobs.ErrNotFound
+	}
+	return gen.GetJob200JSONResponse(toAPIJob(job)), nil
+}
+
+func (s *Server) CancelJob(_ context.Context, request gen.CancelJobRequestObject) (gen.CancelJobResponseObject, error) {
+	job, ok := s.jobs.Cancel(string(request.JobId))
+	if !ok {
+		return nil, jobs.ErrNotFound
+	}
+	return gen.CancelJob202JSONResponse(toAPIJob(job)), nil
+}
+
+func (s *Server) GetJobEvents(ctx context.Context, request gen.GetJobEventsRequestObject) (gen.GetJobEventsResponseObject, error) {
+	snapshot, events, unsubscribe, ok := s.jobs.Subscribe(string(request.JobId))
+	if !ok {
+		return nil, jobs.ErrNotFound
+	}
+
+	reader, writer := io.Pipe()
+	go streamJobEvents(ctx, writer, snapshot, events, unsubscribe)
+	return gen.GetJobEvents200TexteventStreamResponse{Body: reader}, nil
+}
+
+func (s *Server) CreatePlayback(ctx context.Context, request gen.CreatePlaybackRequestObject) (gen.CreatePlaybackResponseObject, error) {
+	source, ok := s.sources.Get(request.SourceId)
+	if !ok {
+		return nil, sources.ErrSourceNotFound
+	}
+
+	var capabilities *playback.Capabilities
+	strategy := ""
+	if request.Body != nil {
+		if request.Body.Strategy != nil {
+			strategy = string(*request.Body.Strategy)
+		}
+		if request.Body.Capabilities != nil {
+			reported := request.Body.Capabilities
+			capabilities = &playback.Capabilities{
+				Containers:  stringsFromPointer(reported.Containers),
+				VideoCodecs: stringsFromPointer(reported.VideoCodecs),
+				AudioCodecs: stringsFromPointer(reported.AudioCodecs),
+				MaxWidth:    int(int32FromPointer(reported.MaxWidth)),
+				MaxHeight:   int(int32FromPointer(reported.MaxHeight)),
+			}
+		}
+	}
+
+	session, err := s.playback.Create(ctx, source, capabilities, strategy)
+	if err != nil {
+		return nil, err
+	}
+	return gen.CreatePlayback200JSONResponse(toAPIPlayback(session)), nil
+}
+
+func (s *Server) GetPlaybackMaster(ctx context.Context, request gen.GetPlaybackMasterRequestObject) (gen.GetPlaybackMasterResponseObject, error) {
+	opened, err := s.playback.OpenMaster(ctx, string(request.SessionId))
 	if err != nil {
 		return nil, err
 	}
 
-	return gen.CreateSheet200JSONResponse(toAPISheet(result)), nil
+	cacheControl := opened.CacheControl
+	return gen.GetPlaybackMaster200ApplicationvndAppleMpegurlResponse{
+		Body:          opened.File,
+		ContentLength: opened.Info.Size(),
+		Headers: gen.GetPlaybackMaster200ResponseHeaders{
+			CacheControl: &cacheControl,
+		},
+	}, nil
+}
+
+func (s *Server) GetPlaybackFile(ctx context.Context, request gen.GetPlaybackFileRequestObject) (gen.GetPlaybackFileResponseObject, error) {
+	opened, err := s.playback.OpenFile(ctx, string(request.SessionId), string(request.File))
+	if err != nil {
+		return nil, err
+	}
+
+	httpRequest, _ := httpRequestFromContext(ctx)
+	return playbackFileResponse{request: httpRequest, opened: opened}, nil
+}
+
+func (s *Server) DeletePlayback(_ context.Context, request gen.DeletePlaybackRequestObject) (gen.DeletePlaybackResponseObject, error) {
+	if err := s.playback.Delete(string(request.SessionId)); err != nil {
+		return nil, err
+	}
+	return gen.DeletePlayback204Response{}, nil
 }
 
 func (s *Server) GetSheet(_ context.Context, request gen.GetSheetRequestObject) (gen.GetSheetResponseObject, error) {
@@ -337,6 +457,176 @@ func toAPISheet(result sheet.Sheet) gen.Sheet {
 	}
 }
 
+func toAPIJob(job jobs.Job) gen.Job {
+	result := gen.Job{
+		Id:       job.ID,
+		Type:     gen.JobType(job.Type),
+		SourceId: job.SourceID,
+		State:    gen.JobState(job.State),
+		Progress: gen.JobProgress{
+			Phase:     job.Progress.Phase,
+			Percent:   int32(job.Progress.Percent),
+			Processed: int32(job.Progress.Processed),
+			Total:     int32(job.Progress.Total),
+		},
+		CreatedAt: job.CreatedAt,
+	}
+
+	if job.StartedAt != nil {
+		started := *job.StartedAt
+		result.StartedAt = &started
+	}
+	if job.FinishedAt != nil {
+		finished := *job.FinishedAt
+		result.FinishedAt = &finished
+	}
+	if job.Error != "" {
+		message := job.Error
+		result.Error = &message
+	}
+
+	switch value := job.Result.(type) {
+	case sheet.Sheet:
+		converted := toAPISheet(value)
+		result.Result = &gen.JobResult{Sheet: &converted}
+	case *sheet.Sheet:
+		if value != nil {
+			converted := toAPISheet(*value)
+			result.Result = &gen.JobResult{Sheet: &converted}
+		}
+	}
+
+	return result
+}
+
+func toAPIPlayback(session playback.Session) gen.PlaybackSession {
+	result := gen.PlaybackSession{Mode: gen.PlaybackMode(session.Mode)}
+	if session.ID != "" {
+		id := session.ID
+		result.SessionId = &id
+	}
+	if session.URL != "" {
+		url := session.URL
+		result.Url = &url
+	}
+	if session.Mime != "" {
+		mime := session.Mime
+		result.Mime = &mime
+	}
+	if session.Reason != "" {
+		reason := session.Reason
+		result.Reason = &reason
+	}
+	if session.Width > 0 {
+		width := int32(session.Width)
+		result.Width = &width
+	}
+	if session.Height > 0 {
+		height := int32(session.Height)
+		result.Height = &height
+	}
+	return result
+}
+
+type playbackFileResponse struct {
+	request *http.Request
+	opened  *playback.OpenedFile
+}
+
+func (r playbackFileResponse) VisitGetPlaybackFileResponse(w http.ResponseWriter) error {
+	defer func() { _ = r.opened.File.Close() }()
+
+	w.Header().Set("Content-Type", r.opened.ContentType)
+	w.Header().Set("Cache-Control", r.opened.CacheControl)
+	w.Header().Set("Accept-Ranges", "bytes")
+
+	if r.request == nil {
+		return nil
+	}
+	http.ServeContent(w, r.request, r.opened.Info.Name(), r.opened.Info.ModTime(), r.opened.File)
+	return nil
+}
+
+func stringsFromPointer(value *[]string) []string {
+	if value == nil {
+		return nil
+	}
+	return append([]string(nil), (*value)...)
+}
+
+func int32FromPointer(value *int32) int32 {
+	if value == nil {
+		return 0
+	}
+	return *value
+}
+
+func streamJobEvents(ctx context.Context, writer *io.PipeWriter, snapshot jobs.Job, events <-chan jobs.Event, unsubscribe func()) {
+	defer unsubscribe()
+	defer func() { _ = writer.Close() }()
+
+	if _, err := io.WriteString(writer, "retry: 3000\n\n"); err != nil {
+		return
+	}
+
+	writeEvent := func(event jobs.Event) error {
+		data, err := json.Marshal(toAPIJob(event.Job))
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(writer, "event: %s\ndata: %s\n\n", event.Type, data)
+		return err
+	}
+
+	if !terminalState(snapshot.State) {
+		if err := writeEvent(jobs.Event{Type: "job.progress", Job: snapshot}); err != nil {
+			return
+		}
+	}
+
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case event, ok := <-events:
+			if !ok {
+				return
+			}
+			if err := writeEvent(event); err != nil {
+				return
+			}
+			if isTerminalEventType(event.Type) {
+				return
+			}
+		case <-heartbeat.C:
+			if _, err := io.WriteString(writer, ": ping\n\n"); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func terminalState(state jobs.State) bool {
+	switch state {
+	case jobs.StateCompleted, jobs.StateFailed, jobs.StateCancelled:
+		return true
+	default:
+		return false
+	}
+}
+
+func isTerminalEventType(eventType string) bool {
+	switch eventType {
+	case "job.completed", "job.failed", "job.cancelled":
+		return true
+	default:
+		return false
+	}
+}
+
 type readCloser struct {
 	io.Reader
 	io.Closer
@@ -431,6 +721,14 @@ func writeError(w http.ResponseWriter, err error, logger *slog.Logger) {
 		writeProblem(w, http.StatusNotFound, "not_found", "The requested asset does not exist.")
 	case errors.Is(err, cache.ErrInvalidAssetID):
 		writeProblem(w, http.StatusNotFound, "not_found", "The requested asset does not exist.")
+	case errors.Is(err, jobs.ErrNotFound):
+		writeProblem(w, http.StatusNotFound, "job_not_found", "The requested job does not exist.")
+	case errors.Is(err, playback.ErrSessionNotFound):
+		writeProblem(w, http.StatusNotFound, "playback_session_not_found", "The requested playback session does not exist.")
+	case errors.Is(err, playback.ErrTranscodeFailed):
+		writeProblem(w, http.StatusBadGateway, "transcode_failed", "The media could not be transcoded.")
+	case errors.Is(err, playback.ErrNotReady):
+		writeProblem(w, http.StatusServiceUnavailable, "playback_not_ready", "The playback stream is not ready yet.")
 	case errors.Is(err, context.Canceled):
 		writeProblem(w, http.StatusRequestTimeout, "request_cancelled", "The request was cancelled.")
 	default:

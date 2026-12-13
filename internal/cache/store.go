@@ -34,7 +34,7 @@ type Store struct {
 // New creates the cache layout under root.
 func New(root string) (*Store, error) {
 	store := &Store{root: root}
-	for _, dir := range []string{"sheets", "tmp"} {
+	for _, dir := range []string{"sheets", "media", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			return nil, fmt.Errorf("create cache directory: %w", err)
 		}
@@ -51,6 +51,94 @@ func SheetAssetID(fingerprint string, canonicalParams []byte) string {
 // ImageAssetID derives the image asset id for one sheet page.
 func ImageAssetID(metaAssetID string, index int) string {
 	return fmt.Sprintf("%s_%d", metaAssetID, index)
+}
+
+// MediaAssetID derives a content-addressed id for a remuxed media file.
+func MediaAssetID(fingerprint string, canonicalParams []byte) string {
+	return assetIDFromParts("media", fingerprint, string(canonicalParams))
+}
+
+// Root returns the cache root directory.
+func (s *Store) Root() string {
+	return s.root
+}
+
+// MediaReady reports whether a remuxed media file exists and is non-empty.
+func (s *Store) MediaReady(assetID string) bool {
+	if !isMetaID(assetID) {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(s.root, "media", assetID, "output.mp4"))
+	return err == nil && !info.IsDir() && info.Size() > 0
+}
+
+// WriteMedia runs fill with a temporary output path and atomically publishes
+// the resulting file under media/<assetID>/output.mp4.
+func (s *Store) WriteMedia(assetID string, fill func(path string) error) error {
+	if !isMetaID(assetID) {
+		return fmt.Errorf("%w: %q", ErrInvalidAssetID, assetID)
+	}
+	if s.MediaReady(assetID) {
+		return nil
+	}
+
+	finalDir := filepath.Join(s.root, "media", assetID)
+	if err := os.MkdirAll(filepath.Dir(finalDir), 0o755); err != nil {
+		return err
+	}
+
+	tmpDir, err := os.MkdirTemp(filepath.Join(s.root, "tmp"), "media-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	output := filepath.Join(tmpDir, "output.mp4")
+	if err := fill(output); err != nil {
+		return err
+	}
+	info, err := os.Stat(output)
+	if err != nil {
+		return err
+	}
+	if info.Size() == 0 {
+		return errors.New("media output is empty")
+	}
+
+	if err := os.Rename(tmpDir, finalDir); err != nil {
+		if s.MediaReady(assetID) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// OpenMedia opens a cached remuxed media file.
+func (s *Store) OpenMedia(assetID string) (*AssetFile, error) {
+	metaID, index, err := parseAssetID(assetID)
+	if err != nil {
+		return nil, err
+	}
+	if index >= 0 {
+		return nil, fmt.Errorf("%w: not a media asset id", ErrNotFound)
+	}
+
+	path := filepath.Join(s.root, "media", metaID, "output.mp4")
+	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return &AssetFile{File: file, Info: info}, nil
 }
 
 // ReadSheet returns cached sheet metadata.

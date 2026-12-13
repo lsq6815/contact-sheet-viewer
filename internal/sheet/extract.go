@@ -9,9 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
-func extractFrames(ctx context.Context, ffmpegPath, path string, times []float64, tileWidth int, fps float64, workers int) ([][]byte, error) {
+func extractFrames(ctx context.Context, ffmpegPath, path string, times []float64, tileWidth int, fps float64, workers int, progress func(processed, total int)) ([][]byte, error) {
 	if workers < 1 {
 		workers = 1
 	}
@@ -22,6 +23,7 @@ func extractFrames(ctx context.Context, ffmpegPath, path string, times []float64
 	frames := make([][]byte, len(times))
 	errs := make(chan error, len(times))
 	sem := make(chan struct{}, workers)
+	var completed atomic.Int64
 
 	var wg sync.WaitGroup
 	for index, timestamp := range times {
@@ -43,6 +45,9 @@ func extractFrames(ctx context.Context, ffmpegPath, path string, times []float64
 				return
 			}
 			frames[index] = frame
+			if progress != nil {
+				progress(int(completed.Add(1)), len(times))
+			}
 		}(index, timestamp)
 	}
 

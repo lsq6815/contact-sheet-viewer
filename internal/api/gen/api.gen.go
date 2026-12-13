@@ -61,27 +61,102 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for JobState.
+const (
+	Cancelled JobState = "cancelled"
+	Completed JobState = "completed"
+	Failed    JobState = "failed"
+	Queued    JobState = "queued"
+	Running   JobState = "running"
+)
+
+// Valid indicates whether the value is a known member of the JobState enum.
+func (e JobState) Valid() bool {
+	switch e {
+	case Cancelled:
+		return true
+	case Completed:
+		return true
+	case Failed:
+		return true
+	case Queued:
+		return true
+	case Running:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JobType.
+const (
+	JobTypeHls       JobType = "hls"
+	JobTypeProbeFull JobType = "probe_full"
+	JobTypeRemux     JobType = "remux"
+	JobTypeSheet     JobType = "sheet"
+)
+
+// Valid indicates whether the value is a known member of the JobType enum.
+func (e JobType) Valid() bool {
+	switch e {
+	case JobTypeHls:
+		return true
+	case JobTypeProbeFull:
+		return true
+	case JobTypeRemux:
+		return true
+	case JobTypeSheet:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlaybackMode.
 const (
-	Direct      PlaybackMode = "direct"
-	Hls         PlaybackMode = "hls"
-	NativeImage PlaybackMode = "native_image"
-	Remux       PlaybackMode = "remux"
-	Unsupported PlaybackMode = "unsupported"
+	PlaybackModeDirect      PlaybackMode = "direct"
+	PlaybackModeHls         PlaybackMode = "hls"
+	PlaybackModeNativeImage PlaybackMode = "native_image"
+	PlaybackModeRemux       PlaybackMode = "remux"
+	PlaybackModeUnsupported PlaybackMode = "unsupported"
 )
 
 // Valid indicates whether the value is a known member of the PlaybackMode enum.
 func (e PlaybackMode) Valid() bool {
 	switch e {
-	case Direct:
+	case PlaybackModeDirect:
 		return true
-	case Hls:
+	case PlaybackModeHls:
 		return true
-	case NativeImage:
+	case PlaybackModeNativeImage:
 		return true
-	case Remux:
+	case PlaybackModeRemux:
 		return true
-	case Unsupported:
+	case PlaybackModeUnsupported:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PlaybackRequestStrategy.
+const (
+	PlaybackRequestStrategyDirect      PlaybackRequestStrategy = "direct"
+	PlaybackRequestStrategyHls         PlaybackRequestStrategy = "hls"
+	PlaybackRequestStrategyNativeImage PlaybackRequestStrategy = "native_image"
+	PlaybackRequestStrategyRemux       PlaybackRequestStrategy = "remux"
+)
+
+// Valid indicates whether the value is a known member of the PlaybackRequestStrategy enum.
+func (e PlaybackRequestStrategy) Valid() bool {
+	switch e {
+	case PlaybackRequestStrategyDirect:
+		return true
+	case PlaybackRequestStrategyHls:
+		return true
+	case PlaybackRequestStrategyNativeImage:
+		return true
+	case PlaybackRequestStrategyRemux:
 		return true
 	default:
 		return false
@@ -193,14 +268,78 @@ type Health struct {
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
 
+// Job defines model for Job.
+type Job struct {
+	CreatedAt  time.Time   `json:"createdAt"`
+	Error      *string     `json:"error,omitempty"`
+	FinishedAt *time.Time  `json:"finishedAt,omitempty"`
+	Id         string      `json:"id"`
+	Progress   JobProgress `json:"progress"`
+	Result     *JobResult  `json:"result,omitempty"`
+	SourceId   string      `json:"sourceId"`
+	StartedAt  *time.Time  `json:"startedAt,omitempty"`
+	State      JobState    `json:"state"`
+	Type       JobType     `json:"type"`
+}
+
+// JobProgress defines model for JobProgress.
+type JobProgress struct {
+	Percent   int32  `json:"percent"`
+	Phase     string `json:"phase"`
+	Processed int32  `json:"processed"`
+	Total     int32  `json:"total"`
+}
+
+// JobResult defines model for JobResult.
+type JobResult struct {
+	Sheet *Sheet `json:"sheet,omitempty"`
+}
+
+// JobState defines model for JobState.
+type JobState string
+
+// JobType defines model for JobType.
+type JobType string
+
 // Limits defines model for Limits.
 type Limits struct {
 	MaxTiles       int32 `json:"maxTiles"`
 	MaxUploadBytes int64 `json:"maxUploadBytes"`
 }
 
+// PlaybackCapabilities defines model for PlaybackCapabilities.
+type PlaybackCapabilities struct {
+	AudioCodecs *[]string `json:"audioCodecs,omitempty"`
+	Containers  *[]string `json:"containers,omitempty"`
+	MaxHeight   *int32    `json:"maxHeight,omitempty"`
+	MaxWidth    *int32    `json:"maxWidth,omitempty"`
+	VideoCodecs *[]string `json:"videoCodecs,omitempty"`
+}
+
 // PlaybackMode defines model for PlaybackMode.
 type PlaybackMode string
+
+// PlaybackRequest defines model for PlaybackRequest.
+type PlaybackRequest struct {
+	Capabilities *PlaybackCapabilities `json:"capabilities,omitempty"`
+
+	// Strategy Optional override, for example to retry with HLS after a direct playback failure.
+	Strategy *PlaybackRequestStrategy `json:"strategy,omitempty"`
+}
+
+// PlaybackRequestStrategy Optional override, for example to retry with HLS after a direct playback failure.
+type PlaybackRequestStrategy string
+
+// PlaybackSession defines model for PlaybackSession.
+type PlaybackSession struct {
+	Height    *int32       `json:"height,omitempty"`
+	Mime      *string      `json:"mime,omitempty"`
+	Mode      PlaybackMode `json:"mode"`
+	Reason    *string      `json:"reason,omitempty"`
+	SessionId *string      `json:"sessionId,omitempty"`
+	Url       *string      `json:"url,omitempty"`
+	Width     *int32       `json:"width,omitempty"`
+}
 
 // Probe defines model for Probe.
 type Probe struct {
@@ -308,8 +447,20 @@ type VideoStream struct {
 // AssetId defines model for AssetId.
 type AssetId = string
 
+// JobId defines model for JobId.
+type JobId = string
+
+// PlaybackFile defines model for PlaybackFile.
+type PlaybackFile = string
+
+// SessionId defines model for SessionId.
+type SessionId = string
+
 // SourceId defines model for SourceId.
 type SourceId = string
+
+// BadGateway defines model for BadGateway.
+type BadGateway = Problem
 
 // BadRequest defines model for BadRequest.
 type BadRequest = Problem
@@ -340,6 +491,9 @@ type GetSourceStreamParams struct {
 // CreateSourceJSONRequestBody defines body for CreateSource for application/json ContentType.
 type CreateSourceJSONRequestBody = CreateSourceRequest
 
+// CreatePlaybackJSONRequestBody defines body for CreatePlayback for application/json ContentType.
+type CreatePlaybackJSONRequestBody = PlaybackRequest
+
 // CreateSheetJSONRequestBody defines body for CreateSheet for application/json ContentType.
 type CreateSheetJSONRequestBody = CreateSheetRequest
 
@@ -354,6 +508,24 @@ type ServerInterface interface {
 	// GetCapabilities Server capabilities and limits
 	// (GET /v1/capabilities)
 	GetCapabilities(w http.ResponseWriter, r *http.Request)
+	// CancelJob Cancel a queued or running job
+	// (DELETE /v1/jobs/{jobId})
+	CancelJob(w http.ResponseWriter, r *http.Request, jobId JobId)
+	// GetJob Fetch job state, progress, and result
+	// (GET /v1/jobs/{jobId})
+	GetJob(w http.ResponseWriter, r *http.Request, jobId JobId)
+	// GetJobEvents Stream job progress and terminal events over SSE
+	// (GET /v1/jobs/{jobId}/events)
+	GetJobEvents(w http.ResponseWriter, r *http.Request, jobId JobId)
+	// DeletePlayback End a playback session and clean up its files
+	// (DELETE /v1/playback/{sessionId})
+	DeletePlayback(w http.ResponseWriter, r *http.Request, sessionId SessionId)
+	// GetPlaybackMaster Fetch the HLS master playlist
+	// (GET /v1/playback/{sessionId}/master.m3u8)
+	GetPlaybackMaster(w http.ResponseWriter, r *http.Request, sessionId SessionId)
+	// GetPlaybackFile Fetch an HLS init segment or media segment
+	// (GET /v1/playback/{sessionId}/{file})
+	GetPlaybackFile(w http.ResponseWriter, r *http.Request, sessionId SessionId, file PlaybackFile)
 	// GetSession Create a browser session
 	// (GET /v1/session)
 	GetSession(w http.ResponseWriter, r *http.Request)
@@ -369,6 +541,9 @@ type ServerInterface interface {
 	// GetSource Fetch a registered source and its probe
 	// (GET /v1/sources/{sourceId})
 	GetSource(w http.ResponseWriter, r *http.Request, sourceId SourceId)
+	// CreatePlayback Create a playback session for a source
+	// (POST /v1/sources/{sourceId}/playback)
+	CreatePlayback(w http.ResponseWriter, r *http.Request, sourceId SourceId)
 	// CreateSheet Generate or reuse a uniform contact sheet
 	// (POST /v1/sources/{sourceId}/sheets)
 	CreateSheet(w http.ResponseWriter, r *http.Request, sourceId SourceId)
@@ -395,6 +570,42 @@ func (_ Unimplemented) GetAsset(w http.ResponseWriter, r *http.Request, assetId 
 // GetCapabilities Server capabilities and limits
 // (GET /v1/capabilities)
 func (_ Unimplemented) GetCapabilities(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CancelJob Cancel a queued or running job
+// (DELETE /v1/jobs/{jobId})
+func (_ Unimplemented) CancelJob(w http.ResponseWriter, r *http.Request, jobId JobId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetJob Fetch job state, progress, and result
+// (GET /v1/jobs/{jobId})
+func (_ Unimplemented) GetJob(w http.ResponseWriter, r *http.Request, jobId JobId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetJobEvents Stream job progress and terminal events over SSE
+// (GET /v1/jobs/{jobId}/events)
+func (_ Unimplemented) GetJobEvents(w http.ResponseWriter, r *http.Request, jobId JobId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeletePlayback End a playback session and clean up its files
+// (DELETE /v1/playback/{sessionId})
+func (_ Unimplemented) DeletePlayback(w http.ResponseWriter, r *http.Request, sessionId SessionId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPlaybackMaster Fetch the HLS master playlist
+// (GET /v1/playback/{sessionId}/master.m3u8)
+func (_ Unimplemented) GetPlaybackMaster(w http.ResponseWriter, r *http.Request, sessionId SessionId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPlaybackFile Fetch an HLS init segment or media segment
+// (GET /v1/playback/{sessionId}/{file})
+func (_ Unimplemented) GetPlaybackFile(w http.ResponseWriter, r *http.Request, sessionId SessionId, file PlaybackFile) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -425,6 +636,12 @@ func (_ Unimplemented) DeleteSource(w http.ResponseWriter, r *http.Request, sour
 // GetSource Fetch a registered source and its probe
 // (GET /v1/sources/{sourceId})
 func (_ Unimplemented) GetSource(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreatePlayback Create a playback session for a source
+// (POST /v1/sources/{sourceId}/playback)
+func (_ Unimplemented) CreatePlayback(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -494,6 +711,171 @@ func (siw *ServerInterfaceWrapper) GetCapabilities(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCapabilities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelJob operation middleware
+func (siw *ServerInterfaceWrapper) CancelJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "jobId" -------------
+	var jobId JobId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "jobId", chi.URLParam(r, "jobId"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "jobId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelJob(w, r, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetJob operation middleware
+func (siw *ServerInterfaceWrapper) GetJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "jobId" -------------
+	var jobId JobId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "jobId", chi.URLParam(r, "jobId"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "jobId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetJob(w, r, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetJobEvents operation middleware
+func (siw *ServerInterfaceWrapper) GetJobEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "jobId" -------------
+	var jobId JobId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "jobId", chi.URLParam(r, "jobId"), &jobId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "jobId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetJobEvents(w, r, jobId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePlayback operation middleware
+func (siw *ServerInterfaceWrapper) DeletePlayback(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", chi.URLParam(r, "sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePlayback(w, r, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPlaybackMaster operation middleware
+func (siw *ServerInterfaceWrapper) GetPlaybackMaster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", chi.URLParam(r, "sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlaybackMaster(w, r, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPlaybackFile operation middleware
+func (siw *ServerInterfaceWrapper) GetPlaybackFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sessionId" -------------
+	var sessionId SessionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sessionId", chi.URLParam(r, "sessionId"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessionId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "file" -------------
+	var file PlaybackFile
+
+	err = runtime.BindStyledParameterWithOptions("simple", "file", chi.URLParam(r, "file"), &file, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "file", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlaybackFile(w, r, sessionId, file)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -600,6 +982,32 @@ func (siw *ServerInterfaceWrapper) GetSource(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSource(w, r, sourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePlayback operation middleware
+func (siw *ServerInterfaceWrapper) CreatePlayback(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sourceId" -------------
+	var sourceId SourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sourceId", chi.URLParam(r, "sourceId"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePlayback(w, r, sourceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -824,6 +1232,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/v1/sources/{sourceId}/sheets", wrapper.CreateSheet)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/jobs/{jobId}", wrapper.CancelJob)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/jobs/{jobId}", wrapper.GetJob)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/jobs/{jobId}/events", wrapper.GetJobEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/sources/{sourceId}/playback", wrapper.CreatePlayback)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/playback/{sessionId}/master.m3u8", wrapper.GetPlaybackMaster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/playback/{sessionId}/{file}", wrapper.GetPlaybackFile)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/playback/{sessionId}", wrapper.DeletePlayback)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/sheets/{assetId}", wrapper.GetSheet)
 	})
 	r.Group(func(r chi.Router) {
@@ -832,6 +1261,8 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 
 	return r
 }
+
+type BadGatewayApplicationProblemPlusJSONResponse Problem
 
 type BadRequestApplicationProblemPlusJSONResponse Problem
 
@@ -985,6 +1416,460 @@ func (response GetCapabilities401ApplicationProblemPlusJSONResponse) VisitGetCap
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelJobRequestObject struct {
+	JobId JobId `json:"jobId"`
+}
+
+type CancelJobResponseObject interface {
+	VisitCancelJobResponse(w http.ResponseWriter) error
+}
+
+type CancelJob202JSONResponse Job
+
+func (response CancelJob202JSONResponse) VisitCancelJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelJob401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CancelJob401ApplicationProblemPlusJSONResponse) VisitCancelJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelJob404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CancelJob404ApplicationProblemPlusJSONResponse) VisitCancelJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobRequestObject struct {
+	JobId JobId `json:"jobId"`
+}
+
+type GetJobResponseObject interface {
+	VisitGetJobResponse(w http.ResponseWriter) error
+}
+
+type GetJob200JSONResponse Job
+
+func (response GetJob200JSONResponse) VisitGetJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJob401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetJob401ApplicationProblemPlusJSONResponse) VisitGetJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJob404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetJob404ApplicationProblemPlusJSONResponse) VisitGetJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobEventsRequestObject struct {
+	JobId JobId `json:"jobId"`
+}
+
+type GetJobEventsResponseObject interface {
+	VisitGetJobEventsResponse(w http.ResponseWriter) error
+}
+
+type GetJobEvents200TexteventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetJobEvents200TexteventStreamResponse) VisitGetJobEventsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type GetJobEvents401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetJobEvents401ApplicationProblemPlusJSONResponse) VisitGetJobEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobEvents404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetJobEvents404ApplicationProblemPlusJSONResponse) VisitGetJobEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePlaybackRequestObject struct {
+	SessionId SessionId `json:"sessionId"`
+}
+
+type DeletePlaybackResponseObject interface {
+	VisitDeletePlaybackResponse(w http.ResponseWriter) error
+}
+
+type DeletePlayback204Response struct {
+}
+
+func (response DeletePlayback204Response) VisitDeletePlaybackResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePlayback401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeletePlayback401ApplicationProblemPlusJSONResponse) VisitDeletePlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePlayback404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeletePlayback404ApplicationProblemPlusJSONResponse) VisitDeletePlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackMasterRequestObject struct {
+	SessionId SessionId `json:"sessionId"`
+}
+
+type GetPlaybackMasterResponseObject interface {
+	VisitGetPlaybackMasterResponse(w http.ResponseWriter) error
+}
+
+type GetPlaybackMaster200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type GetPlaybackMaster200ApplicationvndAppleMpegurlResponse struct {
+	Body          io.Reader
+	Headers       GetPlaybackMaster200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetPlaybackMaster200ApplicationvndAppleMpegurlResponse) VisitGetPlaybackMasterResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetPlaybackMaster401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackMaster401ApplicationProblemPlusJSONResponse) VisitGetPlaybackMasterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackMaster404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackMaster404ApplicationProblemPlusJSONResponse) VisitGetPlaybackMasterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackMaster503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackMaster503ApplicationProblemPlusJSONResponse) VisitGetPlaybackMasterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ServiceUnavailableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackFileRequestObject struct {
+	SessionId SessionId    `json:"sessionId"`
+	File      PlaybackFile `json:"file"`
+}
+
+type GetPlaybackFileResponseObject interface {
+	VisitGetPlaybackFileResponse(w http.ResponseWriter) error
+}
+
+type GetPlaybackFile200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type GetPlaybackFile200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetPlaybackFile200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetPlaybackFile200ApplicationoctetStreamResponse) VisitGetPlaybackFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetPlaybackFile206ResponseHeaders struct {
+	ContentRange *string
+}
+
+type GetPlaybackFile206ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetPlaybackFile206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetPlaybackFile206ApplicationoctetStreamResponse) VisitGetPlaybackFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetPlaybackFile401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackFile401ApplicationProblemPlusJSONResponse) VisitGetPlaybackFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackFile404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackFile404ApplicationProblemPlusJSONResponse) VisitGetPlaybackFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaybackFile503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlaybackFile503ApplicationProblemPlusJSONResponse) VisitGetPlaybackFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ServiceUnavailableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1268,6 +2153,125 @@ func (response GetSource404ApplicationProblemPlusJSONResponse) VisitGetSourceRes
 	return err
 }
 
+type CreatePlaybackRequestObject struct {
+	SourceId SourceId `json:"sourceId"`
+	Body     *CreatePlaybackJSONRequestBody
+}
+
+type CreatePlaybackResponseObject interface {
+	VisitCreatePlaybackResponse(w http.ResponseWriter) error
+}
+
+type CreatePlayback200JSONResponse PlaybackSession
+
+func (response CreatePlayback200JSONResponse) VisitCreatePlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePlayback400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePlayback400ApplicationProblemPlusJSONResponse) VisitCreatePlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePlayback401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePlayback401ApplicationProblemPlusJSONResponse) VisitCreatePlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePlayback404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePlayback404ApplicationProblemPlusJSONResponse) VisitCreatePlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePlayback415ApplicationProblemPlusJSONResponse struct {
+	UnsupportedMediaApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePlayback415ApplicationProblemPlusJSONResponse) VisitCreatePlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnsupportedMediaApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePlayback502ApplicationProblemPlusJSONResponse struct {
+	BadGatewayApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePlayback502ApplicationProblemPlusJSONResponse) VisitCreatePlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadGatewayApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePlayback503ApplicationProblemPlusJSONResponse struct {
+	ServiceUnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePlayback503ApplicationProblemPlusJSONResponse) VisitCreatePlaybackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ServiceUnavailableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSheetRequestObject struct {
 	SourceId SourceId `json:"sourceId"`
 	Body     *CreateSheetJSONRequestBody
@@ -1287,6 +2291,20 @@ func (response CreateSheet200JSONResponse) VisitCreateSheetResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSheet202JSONResponse Job
+
+func (response CreateSheet202JSONResponse) VisitCreateSheetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1557,6 +2575,24 @@ type StrictServerInterface interface {
 	// GetCapabilities Server capabilities and limits
 	// (GET /v1/capabilities)
 	GetCapabilities(ctx context.Context, request GetCapabilitiesRequestObject) (GetCapabilitiesResponseObject, error)
+	// CancelJob Cancel a queued or running job
+	// (DELETE /v1/jobs/{jobId})
+	CancelJob(ctx context.Context, request CancelJobRequestObject) (CancelJobResponseObject, error)
+	// GetJob Fetch job state, progress, and result
+	// (GET /v1/jobs/{jobId})
+	GetJob(ctx context.Context, request GetJobRequestObject) (GetJobResponseObject, error)
+	// GetJobEvents Stream job progress and terminal events over SSE
+	// (GET /v1/jobs/{jobId}/events)
+	GetJobEvents(ctx context.Context, request GetJobEventsRequestObject) (GetJobEventsResponseObject, error)
+	// DeletePlayback End a playback session and clean up its files
+	// (DELETE /v1/playback/{sessionId})
+	DeletePlayback(ctx context.Context, request DeletePlaybackRequestObject) (DeletePlaybackResponseObject, error)
+	// GetPlaybackMaster Fetch the HLS master playlist
+	// (GET /v1/playback/{sessionId}/master.m3u8)
+	GetPlaybackMaster(ctx context.Context, request GetPlaybackMasterRequestObject) (GetPlaybackMasterResponseObject, error)
+	// GetPlaybackFile Fetch an HLS init segment or media segment
+	// (GET /v1/playback/{sessionId}/{file})
+	GetPlaybackFile(ctx context.Context, request GetPlaybackFileRequestObject) (GetPlaybackFileResponseObject, error)
 	// GetSession Create a browser session
 	// (GET /v1/session)
 	GetSession(ctx context.Context, request GetSessionRequestObject) (GetSessionResponseObject, error)
@@ -1572,6 +2608,9 @@ type StrictServerInterface interface {
 	// GetSource Fetch a registered source and its probe
 	// (GET /v1/sources/{sourceId})
 	GetSource(ctx context.Context, request GetSourceRequestObject) (GetSourceResponseObject, error)
+	// CreatePlayback Create a playback session for a source
+	// (POST /v1/sources/{sourceId}/playback)
+	CreatePlayback(ctx context.Context, request CreatePlaybackRequestObject) (CreatePlaybackResponseObject, error)
 	// CreateSheet Generate or reuse a uniform contact sheet
 	// (POST /v1/sources/{sourceId}/sheets)
 	CreateSheet(ctx context.Context, request CreateSheetRequestObject) (CreateSheetResponseObject, error)
@@ -1689,6 +2728,163 @@ func (sh *strictHandler) GetCapabilities(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCapabilitiesResponseObject); ok {
 		if err := validResponse.VisitGetCapabilitiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelJob operation middleware
+func (sh *strictHandler) CancelJob(w http.ResponseWriter, r *http.Request, jobId JobId) {
+	var request CancelJobRequestObject
+
+	request.JobId = jobId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelJob(ctx, request.(CancelJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelJobResponseObject); ok {
+		if err := validResponse.VisitCancelJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetJob operation middleware
+func (sh *strictHandler) GetJob(w http.ResponseWriter, r *http.Request, jobId JobId) {
+	var request GetJobRequestObject
+
+	request.JobId = jobId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetJob(ctx, request.(GetJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetJobResponseObject); ok {
+		if err := validResponse.VisitGetJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetJobEvents operation middleware
+func (sh *strictHandler) GetJobEvents(w http.ResponseWriter, r *http.Request, jobId JobId) {
+	var request GetJobEventsRequestObject
+
+	request.JobId = jobId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetJobEvents(ctx, request.(GetJobEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetJobEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetJobEventsResponseObject); ok {
+		if err := validResponse.VisitGetJobEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePlayback operation middleware
+func (sh *strictHandler) DeletePlayback(w http.ResponseWriter, r *http.Request, sessionId SessionId) {
+	var request DeletePlaybackRequestObject
+
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePlayback(ctx, request.(DeletePlaybackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePlayback")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePlaybackResponseObject); ok {
+		if err := validResponse.VisitDeletePlaybackResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlaybackMaster operation middleware
+func (sh *strictHandler) GetPlaybackMaster(w http.ResponseWriter, r *http.Request, sessionId SessionId) {
+	var request GetPlaybackMasterRequestObject
+
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPlaybackMaster(ctx, request.(GetPlaybackMasterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlaybackMaster")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPlaybackMasterResponseObject); ok {
+		if err := validResponse.VisitGetPlaybackMasterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlaybackFile operation middleware
+func (sh *strictHandler) GetPlaybackFile(w http.ResponseWriter, r *http.Request, sessionId SessionId, file PlaybackFile) {
+	var request GetPlaybackFileRequestObject
+
+	request.SessionId = sessionId
+	request.File = file
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPlaybackFile(ctx, request.(GetPlaybackFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlaybackFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPlaybackFileResponseObject); ok {
+		if err := validResponse.VisitGetPlaybackFileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -1822,6 +3018,42 @@ func (sh *strictHandler) GetSource(w http.ResponseWriter, r *http.Request, sourc
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSourceResponseObject); ok {
 		if err := validResponse.VisitGetSourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePlayback operation middleware
+func (sh *strictHandler) CreatePlayback(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
+	var request CreatePlaybackRequestObject
+
+	request.SourceId = sourceId
+
+	var body CreatePlaybackJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePlayback(ctx, request.(CreatePlaybackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePlayback")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePlaybackResponseObject); ok {
+		if err := validResponse.VisitCreatePlaybackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

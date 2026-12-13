@@ -1,20 +1,24 @@
 # Contact Sheet Viewer
 
-按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 M0 工程基线。
+按 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 实现的 M1「可用」工程基线。
 
-当前已实现 M0 链路：
+当前已实现 M0 + M1 链路：
 
 - Go 本地服务：`/healthz`、`/v1/capabilities`、`/v1/session`
 - 本地媒体 Source 注册、ffprobe 探测、路径白名单、LRU 注册表
 - 原始媒体直放（`GET /v1/sources/{id}/stream`，支持 Range/ETag）
 - uniform contact sheet：FFmpeg 抽帧、Go 侧 JPEG 拼图、内容寻址缓存
-- React 播放器与拼图网格：打开本地路径、播放、12 格拼图、当前格高亮、点击 seek
+- 异步拼图任务：未命中缓存返回 `202 + Job`，命中返回 `200 + Sheet`；任务进度、SSE、取消
+- 播放兜底：remux（`-c copy + faststart`）与 HLS fMP4 转码会话，硬件编码器探测与 `libx264` 回退
+- 能力协商：前端按 RFC 6381 上报容器/编解码能力，后端决定 `direct`/`remux`/`hls`/`native_image`/`unsupported`
+- 动图：GIF/APNG/WebP 以 `<img>` 原生循环播放
+- React 播放器与拼图网格：打开本地路径、播放、12 格拼图、当前格高亮、点击 seek、转码/HLS 播放、任务进度与取消
 - OpenAPI 3.1 契约，生成 Go strict server 与 TypeScript React Query 客户端
 - 配置优先级、结构化日志、请求 ID、优雅关闭、Host/Origin 校验、Cookie 会话、CSRF、安全响应头
 - Go 单测、Vitest、Playwright 端到端、golangci-lint、ESLint、Prettier、TypeScript 检查
 - 单二进制构建，前端产物通过 `go:embed` 打入
 
-上传、jobs/SSE、remux/HLS 转码、动图与场景/关键帧采样属于后续里程碑。
+上传、场景/关键帧采样、密度与悬停预览、逐帧、导出以及 Tauri/CLI 属于后续里程碑。
 
 ## 技术栈
 
@@ -39,10 +43,12 @@
 ├── cmd/csviewer/             # 进程入口
 ├── internal/
 │   ├── api/                  # 路由、中间件、strict handler、生成的 Go 代码
-│   ├── cache/                # 内容寻址拼图资产缓存
+│   ├── cache/                # 内容寻址拼图与 remux 媒体缓存
 │   ├── config/               # flag > env > TOML > 默认值
+│   ├── jobs/                 # 任务队列、worker、进度、取消与事件订阅
 │   ├── media/                # ffprobe 调用、探测模型与播放建议
-│   ├── platform/             # FFmpeg 发现、打开浏览器
+│   ├── platform/             # FFmpeg 发现、编码器探测、打开浏览器
+│   ├── playback/             # 播放决策、remux、HLS 会话与清理
 │   ├── session/              # 内存会话与 CSRF
 │   ├── sheet/                # uniform 采样、抽帧、JPEG 拼图与分页
 │   ├── sources/              # 路径校验、指纹、LRU Source 注册表
@@ -134,6 +140,7 @@ task build
 | `--allow-root` | `CSVIEWER_ALLOW_ROOTS` | 用户主目录 | 允许打开的媒体根目录，可重复；环境变量用路径分隔符分隔 |
 | `--max-tiles` | `CSVIEWER_MAX_TILES` | `500` | 单张拼图最大格数 |
 | `--extract-workers` | `CSVIEWER_EXTRACT_WORKERS` | `4` | 并行抽帧进程数 |
+| `--max-transcode-long-side` | `CSVIEWER_MAX_TRANSCODE_LONG_SIDE` | `1920` | HLS 转码长边上限 |
 | `--config` | `CSVIEWER_CONFIG` | `config.toml`（存在时） | TOML 配置 |
 
 复制 [config.example.toml](config.example.toml) 为 `config.toml` 可按文件配置。`config.toml` 已被忽略，不会提交。
@@ -149,11 +156,18 @@ task build
 | GET | `/v1/sources/{id}` | 查询已注册 Source 与 probe |
 | DELETE | `/v1/sources/{id}` | 注销 Source，不删除源文件 |
 | GET | `/v1/sources/{id}/stream` | 原始媒体直放，支持 Range/ETag |
-| POST | `/v1/sources/{id}/sheets` | 生成或复用 uniform 拼图，命中缓存直接返回 200 |
+| POST | `/v1/sources/{id}/sheets` | 生成或复用 uniform 拼图；未命中返回 `202 + Job`，命中返回 `200 + Sheet` |
 | GET | `/v1/sheets/{assetId}` | 拼图元数据（tiles、sheets） |
 | GET | `/v1/assets/{assetId}` | 不可变 JPEG 资产，`Cache-Control: immutable` |
+| POST | `/v1/sources/{id}/playback` | 创建播放决策与会话，返回 `direct`/`remux`/`hls`/`native_image`/`unsupported` |
+| GET | `/v1/playback/{sid}/master.m3u8` | HLS 播放列表 |
+| GET | `/v1/playback/{sid}/{file}` | HLS init/分片或 remux MP4，支持 Range |
+| DELETE | `/v1/playback/{sid}` | 结束播放会话并清理临时文件 |
+| GET | `/v1/jobs/{id}` | 任务状态、进度与结果 |
+| GET | `/v1/jobs/{id}/events` | SSE 进度与终态事件 |
+| DELETE | `/v1/jobs/{id}` | 取消任务，发送 `job.cancelled` |
 
-M0 的拼图请求是同步的；未命中缓存时在请求内完成抽帧与合成，返回 200 + Asset。异步 202 + job 留待 M1。
+拼图生成是异步任务：缓存未命中时返回 `202 + Job`，前端通过轮询或 SSE 获取进度，完成后结果包含完整 Sheet 元数据。
 
 浏览器流程：先请求 `/v1/session`，后续 `/v1/*` 请求自动携带 Cookie；写请求需附加 `X-CSRF-Token`。非浏览器客户端可使用 `Authorization: Bearer <token>`，token 在启动时通过 stdout 握手 JSON 输出：
 
@@ -189,7 +203,7 @@ task e2e
 - 全局安全响应头（CSP、nosniff、no-referrer、X-Frame-Options）
 - 文件访问受允许根目录限制，默认只允许用户主目录；`EvalSymlinks` 后做前缀校验
 - 读取本地文件只使用 `exec.Command` 参数数组，不经过 shell
-- 上传端点尚未实现，上传大小限制留待 M1
+- 上传端点尚未实现（不在 M1 范围）
 
 ## 说明
 

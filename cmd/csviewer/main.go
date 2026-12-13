@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -17,7 +18,9 @@ import (
 	"contact-sheet-viewer/internal/api"
 	"contact-sheet-viewer/internal/cache"
 	"contact-sheet-viewer/internal/config"
+	"contact-sheet-viewer/internal/jobs"
 	"contact-sheet-viewer/internal/platform"
+	"contact-sheet-viewer/internal/playback"
 	"contact-sheet-viewer/internal/session"
 	"contact-sheet-viewer/internal/sheet"
 	"contact-sheet-viewer/internal/sources"
@@ -67,8 +70,16 @@ func run(args []string) error {
 	}
 	registry := sources.NewRegistry(ffmpeg.FFprobePath, cfg.AllowRoots, 32)
 	sheets := sheet.NewService(cacheStore, ffmpeg.FFmpegPath, cfg.ExtractWorkers, cfg.MaxTiles)
+	jobManager := jobs.New(min(4, runtime.NumCPU()))
+	defer jobManager.Close()
 
-	handler := api.NewRouter(cfg, ffmpeg, sessions, registry, sheets, logger)
+	encoderCtx, encoderCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	encoder := platform.DetectH264Encoder(encoderCtx, ffmpeg.FFmpegPath)
+	encoderCancel()
+	playbackService := playback.New(cacheStore, ffmpeg.FFmpegPath, cfg.MaxTranscodeLongSide, encoder)
+	defer playbackService.Close()
+
+	handler := api.NewRouter(cfg, ffmpeg, sessions, registry, sheets, jobManager, playbackService, logger)
 
 	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
 	if err != nil {
@@ -170,6 +181,7 @@ Flags:
   --allow-root path    Additional allowed media root (repeatable)
   --max-tiles int      Maximum tiles per sheet (default 500)
   --extract-workers int Frame extraction concurrency (default 4)
+  --max-transcode-long-side int  Maximum HLS transcoding long side (default 1920)
   --config string      Path to a TOML config file
 `)
 }

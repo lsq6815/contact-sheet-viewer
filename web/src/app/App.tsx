@@ -3,9 +3,11 @@ import type { FormEvent } from 'react';
 import { Film, Grid2X2, Pause, Play, Server } from 'lucide-react';
 
 import {
+  useCancelJob,
   useCreateSheet,
   useCreateSource,
   useGetCapabilities,
+  useGetJob,
   useGetSession,
   type Problem,
   type Sheet,
@@ -14,6 +16,8 @@ import {
 import { ApiError, setCsrfToken } from '../lib/api/http';
 import { findTileIndex, formatTimecode } from '../lib/format/timecode';
 import { usePlayerStore } from '../stores/player';
+import { PlaybackSurface } from '../features/player/PlaybackSurface';
+import { usePlayback } from '../features/player/usePlayback';
 
 export function App() {
   const session = useGetSession();
@@ -27,6 +31,8 @@ export function App() {
 
   const [path, setPath] = useState('');
   const [sheet, setSheet] = useState<Sheet>();
+  const [jobId, setJobId] = useState<string>();
+  const [jobError, setJobError] = useState<string>();
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const isPlaying = usePlayerStore((state) => state.isPlaying);
@@ -42,6 +48,30 @@ export function App() {
       onSuccess: (response) => {
         if (response.status === 200) {
           setSheet(response.data);
+          setJobId(undefined);
+          return;
+        }
+        if (response.status === 202) {
+          setJobError(undefined);
+          setJobId(response.data.id);
+        }
+      },
+    },
+  });
+
+  const jobQuery = useGetJob(jobId ?? '', {
+    query: {
+      enabled: Boolean(jobId),
+      refetchInterval: 100,
+    },
+  });
+
+  const cancelJob = useCancelJob({
+    mutation: {
+      onSuccess: (response) => {
+        if (response.status === 202 && response.data.state === 'cancelled') {
+          setJobId(undefined);
+          setJobError('拼图任务已取消。');
         }
       },
     },
@@ -55,6 +85,8 @@ export function App() {
         }
         resetPlayer();
         setSheet(undefined);
+        setJobId(undefined);
+        setJobError(undefined);
         createSheet.mutate({
           sourceId: response.data.id,
           data: { count: 12 },
@@ -69,12 +101,47 @@ export function App() {
     }
   }, [sessionData]);
 
+  useEffect(() => {
+    if (jobQuery.data?.status !== 200) {
+      return;
+    }
+
+    const job = jobQuery.data.data;
+    if (job.state === 'completed') {
+      if (job.result?.sheet) {
+        setSheet(job.result.sheet);
+      }
+      setJobId(undefined);
+      return;
+    }
+    if (job.state === 'failed') {
+      setJobError(job.error ?? '拼图任务失败。');
+      setJobId(undefined);
+      return;
+    }
+    if (job.state === 'cancelled') {
+      setJobError('拼图任务已取消。');
+      setJobId(undefined);
+    }
+  }, [jobQuery.data]);
+
+  useEffect(() => {
+    if (jobQuery.error) {
+      setJobError(describeError(jobQuery.error));
+      setJobId(undefined);
+    }
+  }, [jobQuery.error]);
+
   const source = createSource.data?.status === 201 ? createSource.data.data : undefined;
+  const playback = usePlayback(source);
   const ffmpeg = capabilitiesBody?.ffmpeg;
-  const busy = createSource.isPending || createSheet.isPending;
+  const activeJob = jobQuery.data?.status === 200 ? jobQuery.data.data : undefined;
+  const jobRunning = Boolean(jobId);
+  const busy = createSource.isPending || createSheet.isPending || jobRunning;
   const error = createSource.error ?? createSheet.error;
-  const activeIndex = sheet ? findTileIndex(sheet.tiles, currentTime) : -1;
-  const streamUrl = source ? `/v1/sources/${source.id}/stream` : undefined;
+  const nativeImage = playback.session?.mode === 'native_image';
+  const activeIndex =
+    sheet && playback.session && !nativeImage ? findTileIndex(sheet.tiles, currentTime) : -1;
 
   function handleOpen(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -84,6 +151,8 @@ export function App() {
     }
     resetPlayer();
     setSheet(undefined);
+    setJobId(undefined);
+    setJobError(undefined);
     createSource.reset();
     createSource.mutate({ data: { path: trimmed } });
   }
@@ -94,13 +163,26 @@ export function App() {
       return;
     }
     if (video.paused) {
-      await video.play().catch(() => undefined);
+      try {
+        await video.play();
+      } catch {
+        video.addEventListener(
+          'canplay',
+          () => {
+            void video.play().catch(() => undefined);
+          },
+          { once: true },
+        );
+      }
     } else {
       video.pause();
     }
   }
 
   function seekTo(tile: Tile) {
+    if (nativeImage) {
+      return;
+    }
     setCurrentTime(tile.time);
     const video = videoRef.current;
     if (!video) {
@@ -133,7 +215,7 @@ export function App() {
           </div>
         </div>
         <span className="rounded-full border border-zinc-700 px-3 py-1 text-xs text-zinc-400">
-          M0
+          M1
         </span>
       </header>
 
@@ -163,13 +245,13 @@ export function App() {
         </button>
       </form>
 
-      {error ? (
+      {error || jobError || playback.error ? (
         <div
           role="alert"
           data-testid="error-banner"
           className="mx-6 mt-4 rounded-lg border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300"
         >
-          {describeError(error)}
+          {jobError ?? playback.error ?? describeError(error)}
         </div>
       ) : null}
 
@@ -185,22 +267,27 @@ export function App() {
             </span>
           </div>
 
-          <div className="flex aspect-video items-center justify-center bg-[radial-gradient(circle_at_center,_#1f2937_0%,_#09090b_72%)]">
-            {source && streamUrl ? (
-              <video
-                ref={videoRef}
-                data-testid="player"
-                src={streamUrl}
-                preload="metadata"
-                className="h-full w-full bg-black object-contain"
+          <div
+            data-testid="player-shell"
+            data-playback-mode={playback.session?.mode ?? 'pending'}
+            className="flex aspect-video items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_center,_#1f2937_0%,_#09090b_72%)]"
+          >
+            {source && playback.session ? (
+              <PlaybackSurface
+                session={playback.session}
+                source={source}
+                videoRef={videoRef}
                 onPlay={() => setIsPlaying(true)}
                 onPause={() => setIsPlaying(false)}
-                onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
-                onLoadedMetadata={(event) => {
-                  setDuration(event.currentTarget.duration || source.probe.durationSeconds);
-                  setCurrentTime(event.currentTarget.currentTime);
+                onTimeUpdate={setCurrentTime}
+                onLoadedMetadata={(value) => {
+                  setDuration(value);
+                  setCurrentTime(videoRef.current?.currentTime ?? 0);
                 }}
+                onError={playback.retryWithHLS}
               />
+            ) : source && playback.loading ? (
+              <p className="text-sm text-zinc-500">准备播放…</p>
             ) : (
               <div className="text-center text-zinc-500">
                 <Film className="mx-auto mb-3 h-10 w-10" aria-hidden="true" />
@@ -210,25 +297,36 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-3 border-t border-zinc-800 px-4 py-3">
-            <button
-              type="button"
-              onClick={() => {
-                void togglePlayback();
-              }}
-              disabled={!source}
-              data-testid="play-toggle"
-              className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-3 py-1.5 text-sm font-medium text-emerald-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isPlaying ? (
-                <Pause className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Play className="h-4 w-4" aria-hidden="true" />
-              )}
-              {isPlaying ? '暂停' : '播放'}
-            </button>
-            <span data-testid="timecode" className="font-mono text-xs text-zinc-400">
-              {formatTimecode(currentTime)} / {formatTimecode(duration)}
-            </span>
+            {nativeImage ? (
+              <span
+                data-testid="native-image-badge"
+                className="rounded-md border border-emerald-800 bg-emerald-950/50 px-3 py-1.5 text-sm text-emerald-300"
+              >
+                动图 · 循环播放
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void togglePlayback();
+                  }}
+                  disabled={!source || !playback.session}
+                  data-testid="play-toggle"
+                  className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-3 py-1.5 text-sm font-medium text-emerald-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isPlaying ? (
+                    <Pause className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Play className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {isPlaying ? '暂停' : '播放'}
+                </button>
+                <span data-testid="timecode" className="font-mono text-xs text-zinc-400">
+                  {formatTimecode(currentTime)} / {formatTimecode(duration)}
+                </span>
+              </>
+            )}
             {source?.probe.video ? (
               <span className="ml-auto text-xs text-zinc-500">
                 {source.probe.video.width}×{source.probe.video.height} ·{' '}
@@ -254,7 +352,41 @@ export function App() {
           </div>
 
           <div className="p-4">
-            {createSheet.isPending ? (
+            {jobRunning ? (
+              <div
+                data-testid="job-progress"
+                className="mb-3 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2"
+              >
+                <div className="flex items-center justify-between gap-3 text-xs text-zinc-400">
+                  <span className="font-mono">
+                    {activeJob
+                      ? `${phaseLabel(activeJob.progress.phase)} ${activeJob.progress.percent}%`
+                      : '任务排队中…'}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="cancel-job"
+                    disabled={cancelJob.isPending}
+                    onClick={() => {
+                      if (jobId) {
+                        cancelJob.mutate({ jobId });
+                      }
+                    }}
+                    className="rounded border border-zinc-700 px-2 py-0.5 text-zinc-300 transition hover:border-red-700 hover:text-red-300 disabled:opacity-50"
+                  >
+                    取消
+                  </button>
+                </div>
+                <div className="mt-2 h-1.5 overflow-hidden rounded bg-zinc-800">
+                  <div
+                    className="h-full bg-emerald-500 transition-[width] duration-150"
+                    style={{ width: `${activeJob?.progress.percent ?? 0}%` }}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {createSheet.isPending || jobRunning ? (
               <div
                 data-testid="sheet-loading"
                 className="grid grid-cols-4 gap-2"
@@ -369,6 +501,21 @@ export function App() {
       </aside>
     </div>
   );
+}
+
+function phaseLabel(phase: string): string {
+  switch (phase) {
+    case 'queued':
+      return '排队中';
+    case 'start':
+      return '准备中';
+    case 'extract':
+      return '抽帧';
+    case 'compose':
+      return '合成';
+    default:
+      return phase;
+  }
 }
 
 function describeError(error: unknown): string {

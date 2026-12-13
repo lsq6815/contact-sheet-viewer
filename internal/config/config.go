@@ -29,6 +29,8 @@ type Config struct {
 	AllowRoots     []string
 	MaxTiles       int
 	ExtractWorkers int
+
+	MaxTranscodeLongSide int
 }
 
 type fileConfig struct {
@@ -43,6 +45,8 @@ type fileConfig struct {
 	AllowRoots     *[]string `toml:"allow_roots"`
 	MaxTiles       *int      `toml:"max_tiles"`
 	ExtractWorkers *int      `toml:"extract_workers"`
+
+	MaxTranscodeLongSide *int `toml:"max_transcode_long_side"`
 }
 
 // Defaults returns the built-in configuration.
@@ -67,6 +71,8 @@ func Defaults() Config {
 		AllowRoots:     allowRoots,
 		MaxTiles:       500,
 		ExtractWorkers: 4,
+
+		MaxTranscodeLongSide: 1920,
 	}
 }
 
@@ -88,6 +94,7 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	configPath := fs.String("config", "", "path to a TOML config file")
 	maxTiles := fs.Int("max-tiles", 0, "maximum number of tiles per sheet")
 	extractWorkers := fs.Int("extract-workers", 0, "parallel frame extraction workers")
+	maxTranscodeLongSide := fs.Int("max-transcode-long-side", 0, "maximum HLS transcoding long side in pixels")
 	var allowRoots stringList
 	fs.Var(&allowRoots, "allow-root", "additional allowed media root (repeatable)")
 
@@ -146,6 +153,9 @@ func Load(args []string, getenv func(string) string) (Config, error) {
 	}
 	if seen["extract-workers"] {
 		cfg.ExtractWorkers = *extractWorkers
+	}
+	if seen["max-transcode-long-side"] {
+		cfg.MaxTranscodeLongSide = *maxTranscodeLongSide
 	}
 	cfg.AllowRoots = append(cfg.AllowRoots, allowRoots...)
 
@@ -208,6 +218,9 @@ func applyFile(cfg *Config, path string) error {
 	if fc.ExtractWorkers != nil {
 		cfg.ExtractWorkers = *fc.ExtractWorkers
 	}
+	if fc.MaxTranscodeLongSide != nil {
+		cfg.MaxTranscodeLongSide = *fc.MaxTranscodeLongSide
+	}
 
 	return nil
 }
@@ -254,6 +267,11 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 			cfg.ExtractWorkers = workers
 		}
 	}
+	if v := getenv("CSVIEWER_MAX_TRANSCODE_LONG_SIDE"); v != "" {
+		if side, err := strconv.Atoi(v); err == nil {
+			cfg.MaxTranscodeLongSide = side
+		}
+	}
 }
 
 // Validate checks values that cannot be corrected automatically.
@@ -281,6 +299,10 @@ func (c Config) Validate() error {
 
 	if c.ExtractWorkers < 1 || c.ExtractWorkers > 64 {
 		return fmt.Errorf("extract workers must be between 1 and 64, got %d", c.ExtractWorkers)
+	}
+
+	if c.MaxTranscodeLongSide < 320 || c.MaxTranscodeLongSide > 8192 {
+		return fmt.Errorf("max transcode long side must be between 320 and 8192, got %d", c.MaxTranscodeLongSide)
 	}
 
 	for _, root := range c.AllowRoots {

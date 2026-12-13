@@ -2,6 +2,15 @@ package api
 
 import (
 	"bytes"
+	"contact-sheet-viewer/internal/api/gen"
+	"contact-sheet-viewer/internal/cache"
+	"contact-sheet-viewer/internal/config"
+	"contact-sheet-viewer/internal/jobs"
+	"contact-sheet-viewer/internal/platform"
+	"contact-sheet-viewer/internal/playback"
+	"contact-sheet-viewer/internal/session"
+	"contact-sheet-viewer/internal/sheet"
+	"contact-sheet-viewer/internal/sources"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -10,16 +19,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
-
-	"contact-sheet-viewer/internal/api/gen"
-	"contact-sheet-viewer/internal/cache"
-	"contact-sheet-viewer/internal/config"
-	"contact-sheet-viewer/internal/platform"
-	"contact-sheet-viewer/internal/session"
-	"contact-sheet-viewer/internal/sheet"
-	"contact-sheet-viewer/internal/sources"
 )
 
 func TestM0SourceSheetAndStreamFlow(t *testing.T) {
@@ -42,6 +44,10 @@ func TestM0SourceSheetAndStreamFlow(t *testing.T) {
 	}
 	registry := sources.NewRegistry(ffprobe, []string{dir}, 32)
 	sheets := sheet.NewService(cacheStore, ffmpeg, 4, 500)
+	jobManager := jobs.New(2)
+	t.Cleanup(jobManager.Close)
+	playbackService := playback.New(cacheStore, ffmpeg, 1920, platform.H264Encoder{Name: "libx264"})
+	t.Cleanup(playbackService.Close)
 	router := NewRouter(
 		config.Config{
 			Host:           "127.0.0.1",
@@ -56,6 +62,8 @@ func TestM0SourceSheetAndStreamFlow(t *testing.T) {
 		session.NewStore(time.Hour),
 		registry,
 		sheets,
+		jobManager,
+		playbackService,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 
@@ -80,13 +88,22 @@ func TestM0SourceSheetAndStreamFlow(t *testing.T) {
 	sheetRec := request(t, router, http.MethodPost,
 		"http://127.0.0.1:8787/v1/sources/"+source.Id+"/sheets",
 		bytes.NewReader(mustJSON(t, map[string]int{"count": 12})), csrf, cookies)
-	if sheetRec.Code != http.StatusOK {
+	if sheetRec.Code != http.StatusAccepted {
 		t.Fatalf("create sheet status = %d; body=%s", sheetRec.Code, sheetRec.Body.String())
 	}
-	var generated gen.Sheet
-	if err := json.Unmarshal(sheetRec.Body.Bytes(), &generated); err != nil {
+	var accepted gen.Job
+	if err := json.Unmarshal(sheetRec.Body.Bytes(), &accepted); err != nil {
 		t.Fatal(err)
 	}
+	if accepted.Type != gen.JobType("sheet") {
+		t.Errorf("job type = %q", accepted.Type)
+	}
+
+	job := waitForJob(t, router, accepted.Id, cookies)
+	if job.Result == nil || job.Result.Sheet == nil {
+		t.Fatalf("completed job has no sheet result: %+v", job)
+	}
+	generated := *job.Result.Sheet
 	if len(generated.Tiles) != 12 {
 		t.Fatalf("tiles = %d, want 12", len(generated.Tiles))
 	}
@@ -97,11 +114,43 @@ func TestM0SourceSheetAndStreamFlow(t *testing.T) {
 		t.Errorf("sheet size = %dx%d", generated.Sheets[0].Width, generated.Sheets[0].Height)
 	}
 
+	eventsRec := request(t, router, http.MethodGet,
+		"http://127.0.0.1:8787/v1/jobs/"+job.Id+"/events", nil, "", cookies)
+	if eventsRec.Code != http.StatusOK {
+		t.Fatalf("events status = %d; body=%s", eventsRec.Code, eventsRec.Body.String())
+	}
+	if contentType := eventsRec.Header().Get("Content-Type"); contentType != "text/event-stream" {
+		t.Errorf("events content type = %q", contentType)
+	}
+	eventsBody := eventsRec.Body.String()
+	if !strings.Contains(eventsBody, "retry: 3000") {
+		t.Error("SSE response has no retry hint")
+	}
+	if !strings.Contains(eventsBody, "event: job.progress") {
+		t.Errorf("SSE response has no progress event: %s", eventsBody)
+	}
+	if !strings.Contains(eventsBody, "event: job.completed") {
+		t.Errorf("SSE response has no completed event: %s", eventsBody)
+	}
+
 	cachedRec := request(t, router, http.MethodPost,
 		"http://127.0.0.1:8787/v1/sources/"+source.Id+"/sheets",
 		bytes.NewReader(mustJSON(t, map[string]int{"count": 12})), csrf, cookies)
-	if cachedRec.Code != http.StatusOK || cachedRec.Body.String() != sheetRec.Body.String() {
-		t.Errorf("cached sheet response differs: status=%d body=%s", cachedRec.Code, cachedRec.Body.String())
+	if cachedRec.Code != http.StatusOK {
+		t.Fatalf("cached sheet status = %d; body=%s", cachedRec.Code, cachedRec.Body.String())
+	}
+	var cached gen.Sheet
+	if err := json.Unmarshal(cachedRec.Body.Bytes(), &cached); err != nil {
+		t.Fatal(err)
+	}
+	if cached.AssetId != generated.AssetId || len(cached.Tiles) != 12 {
+		t.Errorf("cached sheet differs: %+v", cached)
+	}
+
+	cancelRec := request(t, router, http.MethodDelete,
+		"http://127.0.0.1:8787/v1/jobs/"+job.Id, nil, csrf, cookies)
+	if cancelRec.Code != http.StatusAccepted {
+		t.Errorf("cancel completed job status = %d, want 202", cancelRec.Code)
 	}
 
 	assetRec := request(t, router, http.MethodGet,
@@ -168,6 +217,33 @@ func generateFixture(t *testing.T, ffmpeg, path string) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func waitForJob(t *testing.T, router http.Handler, id string, cookies []*http.Cookie) gen.Job {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		rec := request(t, router, http.MethodGet, "http://127.0.0.1:8787/v1/jobs/"+id, nil, "", cookies)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("get job status = %d; body=%s", rec.Code, rec.Body.String())
+		}
+
+		var job gen.Job
+		if err := json.Unmarshal(rec.Body.Bytes(), &job); err != nil {
+			t.Fatal(err)
+		}
+		switch job.State {
+		case gen.JobState("completed"):
+			return job
+		case gen.JobState("failed"), gen.JobState("cancelled"):
+			t.Fatalf("job ended as %s", job.State)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	t.Fatal("timed out waiting for job")
+	return gen.Job{}
 }
 
 func startSession(t *testing.T, router http.Handler) ([]*http.Cookie, string) {

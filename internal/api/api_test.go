@@ -13,7 +13,9 @@ import (
 
 	"contact-sheet-viewer/internal/cache"
 	"contact-sheet-viewer/internal/config"
+	"contact-sheet-viewer/internal/jobs"
 	"contact-sheet-viewer/internal/platform"
+	"contact-sheet-viewer/internal/playback"
 	"contact-sheet-viewer/internal/session"
 	"contact-sheet-viewer/internal/sheet"
 	"contact-sheet-viewer/internal/sources"
@@ -28,6 +30,10 @@ func testRouter(t *testing.T) http.Handler {
 	}
 	registry := sources.NewRegistry("", []string{t.TempDir()}, 32)
 	sheets := sheet.NewService(cacheStore, "", 4, 500)
+	jobManager := jobs.New(2)
+	t.Cleanup(jobManager.Close)
+	playbackService := playback.New(cacheStore, "", 1920, platform.H264Encoder{Name: "libx264"})
+	t.Cleanup(playbackService.Close)
 
 	return NewRouter(
 		config.Config{
@@ -42,6 +48,8 @@ func testRouter(t *testing.T) http.Handler {
 		session.NewStore(time.Hour),
 		registry,
 		sheets,
+		jobManager,
+		playbackService,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 }

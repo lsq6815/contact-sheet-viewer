@@ -8,7 +8,9 @@ import (
 
 	"contact-sheet-viewer/internal/api/gen"
 	"contact-sheet-viewer/internal/config"
+	"contact-sheet-viewer/internal/jobs"
 	"contact-sheet-viewer/internal/platform"
+	"contact-sheet-viewer/internal/playback"
 	"contact-sheet-viewer/internal/session"
 	"contact-sheet-viewer/internal/sheet"
 	"contact-sheet-viewer/internal/sources"
@@ -23,11 +25,14 @@ func NewRouter(
 	sessions *session.Store,
 	sourceRegistry *sources.Registry,
 	sheets *sheet.Service,
+	jobManager *jobs.Manager,
+	playbackService *playback.Service,
 	logger *slog.Logger,
 ) http.Handler {
-	srv := NewServer(cfg, ffmpeg, sourceRegistry, sheets, logger)
+	srv := NewServer(cfg, ffmpeg, sourceRegistry, sheets, jobManager, playbackService, logger)
 
 	r := chi.NewRouter()
+	r.Use(CaptureRequest)
 	r.Use(RequestID)
 	r.Use(Logger(logger))
 	r.Use(Recoverer(logger))

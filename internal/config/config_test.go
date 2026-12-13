@@ -30,6 +30,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ExtractWorkers != 4 {
 		t.Errorf("ExtractWorkers = %d, want 4", cfg.ExtractWorkers)
 	}
+	if cfg.MaxTranscodeLongSide != 1920 {
+		t.Errorf("MaxTranscodeLongSide = %d, want 1920", cfg.MaxTranscodeLongSide)
+	}
 	if len(cfg.AllowRoots) == 0 {
 		t.Error("AllowRoots is empty, want the user home directory")
 	}

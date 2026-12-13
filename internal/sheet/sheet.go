@@ -205,31 +205,43 @@ func NewService(store *cache.Store, ffmpegPath string, workers, maxTiles int) *S
 // Generate returns a cached sheet when possible, otherwise samples and composes
 // a new one.
 func (s *Service) Generate(ctx context.Context, input Input, params Params) (Sheet, error) {
-	if err := params.Validate(s.maxTiles); err != nil {
+	return s.GenerateWithProgress(ctx, input, params, nil)
+}
+
+// Progress reports extraction progress for long-running sheet jobs.
+type Progress struct {
+	Phase     string
+	Processed int
+	Total     int
+}
+
+// GenerateWithProgress behaves like Generate and reports progress per extracted
+// frame. The callback may be nil.
+func (s *Service) GenerateWithProgress(ctx context.Context, input Input, params Params, progress func(Progress)) (Sheet, error) {
+	cached, ok, err := s.Lookup(input, params)
+	if err != nil {
 		return Sheet{}, err
 	}
-	if input.Fingerprint == "" {
-		return Sheet{}, fmt.Errorf("%w: source fingerprint is empty", ErrInvalidParams)
-	}
-	if input.Probe.Video == nil || input.Probe.DurationSeconds <= 0 {
-		return Sheet{}, ErrUnsupportedMedia
+	if ok {
+		return cached, nil
 	}
 	if s.ffmpegPath == "" {
 		return Sheet{}, ErrFFmpegUnavailable
 	}
 
 	metaID := cache.SheetAssetID(input.Fingerprint, params.Canonical())
-	if cached, err := s.cache.ReadSheet(metaID); err == nil {
-		var result Sheet
-		if err := json.Unmarshal(cached, &result); err == nil && s.assetsExist(result) {
-			return result, nil
-		}
-	}
-
 	times := uniformTimes(input.Probe.DurationSeconds, params.Count)
-	frames, err := extractFrames(ctx, s.ffmpegPath, input.Path, times, params.TileWidth, input.Probe.Video.FPS, s.workers)
+	frames, err := extractFrames(ctx, s.ffmpegPath, input.Path, times, params.TileWidth, input.Probe.Video.FPS, s.workers, func(processed, total int) {
+		if progress != nil {
+			progress(Progress{Phase: "extract", Processed: processed, Total: total})
+		}
+	})
 	if err != nil {
 		return Sheet{}, err
+	}
+
+	if progress != nil {
+		progress(Progress{Phase: "compose", Processed: params.Count, Total: params.Count})
 	}
 
 	result, images, err := compose(metaID, input, params, times, frames)
@@ -246,6 +258,35 @@ func (s *Service) Generate(ctx context.Context, input Input, params Params) (She
 	}
 
 	return result, nil
+}
+
+// Lookup returns a cached sheet for the given source and parameters without
+// generating anything. The second result reports whether the cache hit.
+func (s *Service) Lookup(input Input, params Params) (Sheet, bool, error) {
+	if err := params.Validate(s.maxTiles); err != nil {
+		return Sheet{}, false, err
+	}
+	if input.Fingerprint == "" {
+		return Sheet{}, false, fmt.Errorf("%w: source fingerprint is empty", ErrInvalidParams)
+	}
+	if input.Probe.Video == nil || input.Probe.DurationSeconds <= 0 {
+		return Sheet{}, false, ErrUnsupportedMedia
+	}
+
+	metaID := cache.SheetAssetID(input.Fingerprint, params.Canonical())
+	cached, err := s.cache.ReadSheet(metaID)
+	if err != nil {
+		return Sheet{}, false, nil
+	}
+
+	var result Sheet
+	if err := json.Unmarshal(cached, &result); err != nil {
+		return Sheet{}, false, nil
+	}
+	if !s.assetsExist(result) {
+		return Sheet{}, false, nil
+	}
+	return result, true, nil
 }
 
 // Load returns cached sheet metadata by asset id.
